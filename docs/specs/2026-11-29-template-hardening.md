@@ -400,7 +400,7 @@ tests/
 - 依賴：CP7
 
 ### CP13. 安全政策與 Hook 文件
-- [ ] 狀態
+- [x] 狀態（sandbox 欄位已核對 settings reference；自動 166 passed；AC88/89 記錄為 M6/M7）
 - 修改內容：`core/.claude/hooks/README.md`、`core/docs/security/*.md`（sandbox 設定再次核對官方文件；只放可選範例）、`core/docs/README.md` 索引；測試補 AC83–AC85、AC87
 - 驗證：`uv run pytest tests/test_template_structure.py -v`；手動執行 AC88、AC89
 - 預期結果：自動測試 passed；手動結果與 Claude Code 版本（`claude --version`）寫入 `permission-policy.md` / `sandbox-policy.md`

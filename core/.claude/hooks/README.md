@@ -1,0 +1,61 @@
+# Hooks
+
+由 claude-starter 產生。Hook 是**確定性的防護層**，不是安全邊界：它們降低常見失誤的機率，但無法阻止刻意繞過。
+完整的安全控制分層見 `docs/security/security-model.md`。
+
+## Contract
+
+依 Claude Code hooks 協定（code.claude.com/docs/en/hooks）：
+
+| Exit code | PreToolUse | PostToolUse |
+|---|---|---|
+| 0 | 放行，進入一般 permission 流程 | 成功 |
+| 2 | **阻擋**，stderr 回饋給 Claude | 無法撤銷（工具已執行），stderr 顯示給 Claude |
+| 其他非 0 | **放行**，使用者看到 hook error | 放行 |
+
+因為「其他非 0」等同放行，安全用途的 hook 必須用 exit 2 阻擋，不可依賴例外造成的 exit 1。
+
+| Hook | 事件 / matcher | 讀取欄位 | 輸入無法解析時 | 理由 |
+|---|---|---|---|---|
+| `block_dangerous_bash.py` | PreToolUse / `Bash` | `tool_input.command` | exit 2（fail-closed） | 安全 guard |
+| `protect_files.py` | PreToolUse / `Read\|Edit\|MultiEdit\|Write\|Grep` | `tool_input.file_path`、Grep 為 `tool_input.path` | exit 2（fail-closed） | 安全 guard |
+| `ruff_format.py`（python-fastapi stack） | PostToolUse / `Edit\|MultiEdit\|Write` | `tool_input.file_path` | exit 0（不做事） | 格式化不是安全控制，不應卡住工作 |
+
+fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所有 Bash / 檔案操作都會被擋，stderr 會提示更新 claude-starter 或用 `/hooks` 暫時停用。
+
+## block_dangerous_bash.py：heuristic guard，不是 sandbox
+
+以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`。
+
+### 已知限制
+
+regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（測試中以 strict xfail 固定，修好時測試會提醒更新本段）：
+
+- `bash -c 'rm -rf /'`：包在引號或子 shell 中的命令
+- `git -C . push origin main`：git 全域參數放在子命令前
+- `git push origin HEAD:main`：refspec 形式
+- `rm -r -f /`：旗標分開寫
+- `rm -rf /*`：glob
+
+其他未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
+需要真正的隔離時，使用 Sandbox（`docs/security/sandbox-policy.md`）與 permission deny 規則，不要以增加 regex 代替。
+
+## protect_files.py
+
+- 阻擋讀寫：`.env`、`.env.*`（`.env.example` 除外）、`id_rsa`、`id_ed25519`、`credentials.json`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、路徑中含 `secrets` 目錄或檔名
+- 阻擋編輯（可讀）：常見 lockfile（`uv.lock`、`package-lock.json` 等）
+- 比對不分大小寫，反斜線路徑會先正規化
+
+限制：只檢查工具參數中的路徑。Bash 命令（如 `cat .env`）由 permission deny 規則處理；Grep 對整個目錄搜尋時，檔案層級的保護依賴 permission `Read(...)` deny 規則；script 自行開檔則兩者都無法涵蓋。
+
+## ruff_format.py
+
+- 只執行 `ruff format`（優先 `uv run ruff`）；`ruff check --fix` 會改變程式行為，不自動執行
+- 只處理 `.py` / `.pyi`
+- ruff 失敗或逾時（預設 30 秒，`CLAUDE_STARTER_RUFF_TIMEOUT` 可覆寫）→ exit 2，訊息顯示給 Claude
+- 找不到 uv / ruff → exit 0，以 `hookSpecificOutput.additionalContext` 告知 Claude 未格式化
+- 以子程序執行 ruff 不經過 Claude 的工具，不會再次觸發 hook
+
+## 測試
+
+在 claude-starter repo 中：`uv run pytest tests/hooks -v -rx`。測試只把 JSON 餵給 hook，不執行任何被測命令。

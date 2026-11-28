@@ -16,6 +16,7 @@
 | `planning/` | 里程碑、路線、優先順序 | 主題名 |
 | `guides/` | 開發規範、流程、回報格式、執行指令 | 主題名 |
 | `testing/` | 測試計畫、品質指標、報告範本、測試結果紀錄 | 主題名 |
+| `security/` | 安全模型、permission 與 sandbox 政策 | 主題名 |
 
 判斷原則：
 - 「別人給的需求」放 `requirements/`；「我們決定怎麼做」放 `specs/`（功能）或 `decisions/`（架構取捨）
@@ -29,4 +30,7 @@
 | [specs/](specs/) | 各功能規格與實作計畫 |
 | [decisions/](decisions/) | ADR |
 | [guides/ai-coding-guidelines.md](guides/ai-coding-guidelines.md) | AI 必須遵守的開發規則、文件同步對照、回報格式 |
+| [security/security-model.md](security/security-model.md) | 安全控制分層與預設政策 |
+| [security/permission-policy.md](security/permission-policy.md) | permission 規則語意、預設規則、外部操作授權 |
+| [security/sandbox-policy.md](security/sandbox-policy.md) | sandbox 涵蓋範圍、平台相容性、可選設定 |
 | [progress.md](progress.md) | 目前進度（由 `/progress` 維護） |

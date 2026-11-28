@@ -45,6 +45,7 @@
 | 目前進度（長任務開始時讀） | `docs/progress.md` |
 | 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
 | PR review 規則（`/review` 與 GitHub review 共用） | `REVIEW.md` |
+| 權限、sandbox、hook 的安全定位與限制 | `docs/security/security-model.md`、`.claude/hooks/README.md` |
 | **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |
 
 ## 核心規則

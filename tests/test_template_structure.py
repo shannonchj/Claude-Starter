@@ -59,3 +59,35 @@ def test_docs_index_links_resolve(index):
     assert links
     missing = [l for l in links if not (path.parent / l).exists()]
     assert not missing, missing
+
+
+SECURITY_DOCS = ["security-model.md", "permission-policy.md", "sandbox-policy.md"]
+
+
+def test_security_docs_indexed():
+    index = (REPO / "core" / "docs" / "README.md").read_text(encoding="utf-8")
+    for name in SECURITY_DOCS:
+        assert (REPO / "core" / "docs" / "security" / name).is_file(), name
+        assert f"](security/{name})" in index, name
+
+
+def test_security_layers_table():
+    text = (REPO / "core" / "docs" / "security" / "security-model.md").read_text(encoding="utf-8")
+    assert "不應單獨依賴" in text
+    for layer in ("Instructions / Rules", "Tool Allowlist", "Permission", "Hook", "Sandbox", "CI"):
+        assert f"| {layer} |" in text, layer
+
+
+def test_hooks_readme_limitations():
+    from hooks.test_block_dangerous_bash import KNOWN_GAPS
+
+    text = (REPO / "core" / ".claude" / "hooks" / "README.md").read_text(encoding="utf-8")
+    assert "heuristic guard，不是 sandbox" in text
+    for gap in KNOWN_GAPS:
+        assert f"`{gap}`" in text, gap
+
+
+def test_sandbox_example_is_valid_json():
+    text = (REPO / "core" / "docs" / "security" / "sandbox-policy.md").read_text(encoding="utf-8")
+    block = re.search(r"```json\n(.*?)```", text, re.DOTALL).group(1)
+    assert json.loads(block)["sandbox"]["enabled"] is True

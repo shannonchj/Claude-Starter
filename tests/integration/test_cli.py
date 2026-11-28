@@ -69,6 +69,9 @@ def test_generated_settings_valid(real_target):
     for rule in ("Bash(git add -A)", "Bash(git add .)", "Bash(git add --all)", "Bash(git commit -a:*)"):
         assert rule in deny, rule
     assert "Bash(uv run alembic downgrade:*)" in deny  # stack deny 也合併進來
+    assert "sandbox" not in settings  # sandbox 不預設啟用
+    assert (real_target / ".claude" / "hooks" / "README.md").is_file()
+    assert (real_target / "docs" / "security" / "security-model.md").is_file()
 
 
 def test_generated_markdown(real_target):
