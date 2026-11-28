@@ -1,0 +1,181 @@
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from conftest import REPO, cli, write
+
+REAL_FILES = [
+    "CLAUDE.md",
+    "REVIEW.md",
+    ".gitignore",
+    ".claude/settings.json",
+    ".claude/hooks/block_dangerous_bash.py",
+    ".claude/hooks/protect_files.py",
+    ".claude/hooks/ruff_format.py",
+    ".claude/skills/plan-feature/SKILL.md",
+    ".claude/skills/progress/SKILL.md",
+    ".claude/skills/review/SKILL.md",
+    ".claude/skills/ship/SKILL.md",
+]
+
+
+def tree(root: Path):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@pytest.fixture
+def real_target(tmp_path):
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target)]) == 0
+    return target
+
+
+def hook_commands(settings):
+    for entries in settings["hooks"].values():
+        for entry in entries:
+            for h in entry["hooks"]:
+                yield entry["matcher"], h
+
+
+# ---- 真實模板 ----
+
+def test_list(capsys):
+    assert cli.main(["--list"]) == 0
+    out = capsys.readouterr().out
+    assert "python-fastapi（預設）" in out
+    assert "_template" not in out
+
+
+def test_apply_default_stack_real_templates(real_target):
+    for rel in REAL_FILES:
+        assert (real_target / rel).is_file(), rel
+
+
+def test_generated_settings_valid(real_target):
+    settings = json.loads((real_target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert len(settings["hooks"]["PreToolUse"]) == 2
+    assert len(settings["hooks"]["PostToolUse"]) == 1
+    for _, h in hook_commands(settings):
+        script = h["command"].split('"$CLAUDE_PROJECT_DIR"/')[1]
+        assert (real_target / script).is_file(), script
+
+
+def test_generated_markdown(real_target):
+    claude_md = (real_target / "CLAUDE.md").read_text(encoding="utf-8")
+    assert cli.MARKER not in claude_md
+    assert "## 技術棧規則" in claude_md
+    review = (real_target / "REVIEW.md").read_text(encoding="utf-8")
+    scope = [
+        line.strip()
+        for line in (REPO / "stacks" / "python-fastapi" / "review-scope.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    block = cli.SCOPE_BLOCK.search(review).group(1).strip().splitlines()
+    assert block == scope
+
+
+def test_reapply_idempotent(real_target):
+    before = tree(real_target)
+    assert cli.main(["--target", str(real_target)]) == 0
+    assert tree(real_target) == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX 執行權限")
+def test_hooks_executable(real_target):
+    hooks = list((real_target / ".claude" / "hooks").glob("*.py"))
+    assert hooks
+    for h in hooks:
+        assert os.stat(h).st_mode & 0o100, h.name
+
+
+def test_windows_python_cmd(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "PYTHON_CMD", "python")
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    for _, h in hook_commands(settings):
+        assert h["command"].startswith("python -X utf8 "), h["command"]
+        assert "python3 " not in h["command"]
+
+
+# ---- 錯誤輸入 ----
+
+def test_invalid_stack(tmp_path, capsys):
+    target = tmp_path / "proj"
+    assert cli.main(["--stack", "nope", "--target", str(target)]) == 1
+    out = capsys.readouterr().out
+    assert "找不到技術棧：nope" in out
+    assert "python-fastapi" in out
+    assert not target.exists()
+
+
+def test_underscore_stack_rejected(tmp_path):
+    assert cli.main(["--stack", "_template", "--target", str(tmp_path / "p")]) == 1
+
+
+def test_target_is_file(tmp_path, capsys):
+    target = write(tmp_path / "file.txt", "x")
+    assert cli.main(["--target", str(target)]) == 1
+    captured = capsys.readouterr()
+    assert "不是資料夾" in captured.out + captured.err
+    assert target.read_text(encoding="utf-8") == "x"
+
+
+# ---- fixture 模板 ----
+
+def test_apply_custom_stack(fake_templates, tmp_path):
+    target = tmp_path / "proj"
+    assert cli.main(["--stack", "demo", "--target", str(target)]) == 0
+    assert (target / ".claude" / "hooks" / "demo_hook.py").is_file()
+    assert (target / ".claude" / "hooks" / "core_hook.py").is_file()
+    assert (target / ".claude" / "skills" / "demo-skill" / "SKILL.md").is_file()
+    assert (target / ".claude" / "agents" / "demo-agent.md").is_file()
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["permissions"]["allow"] == ["Bash(ls:*)", "Bash(demo:*)"]
+    assert "_comment" not in settings
+    claude_md = (target / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "- demo 指令" in claude_md and "## Demo 規則" in claude_md
+    assert "app/**" in (target / "REVIEW.md").read_text(encoding="utf-8")
+    assert ".demo-cache/" in (target / ".gitignore").read_text(encoding="utf-8")
+    # 特殊處理的檔案不會被原樣複製
+    assert not (target / "CLAUDE.base.md").exists()
+
+
+def test_target_created(fake_templates, tmp_path):
+    target = tmp_path / "a" / "b" / "c"
+    assert cli.main(["--target", str(target)]) == 0
+    assert (target / "CLAUDE.md").is_file()
+
+
+def test_no_overwrite_by_default(fake_templates, tmp_path, capsys):
+    target = tmp_path / "proj"
+    write(target / "CLAUDE.md", "custom md")
+    write(target / ".claude" / "settings.json", "{}")
+    assert cli.main(["--target", str(target)]) == 0
+    assert (target / "CLAUDE.md").read_text(encoding="utf-8") == "custom md"
+    assert (target / ".claude" / "settings.json").read_text(encoding="utf-8") == "{}"
+    out = capsys.readouterr().out
+    assert "略過（已存在）：CLAUDE.md" in out
+    assert "略過（已存在）：.claude/settings.json" in out
+
+
+def test_force_overwrites(fake_templates, tmp_path):
+    target = tmp_path / "proj"
+    write(target / "CLAUDE.md", "custom md")
+    write(target / ".claude" / "settings.json", "{}")
+    write(target / ".claude" / "hooks" / "core_hook.py", "custom")
+    assert cli.main(["--target", str(target), "--force"]) == 0
+    assert "## Demo 規則" in (target / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "permissions" in json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert (target / ".claude" / "hooks" / "core_hook.py").read_text(encoding="utf-8") == "print('core')\n"
+
+
+def test_force_keeps_custom_gitignore(fake_templates, tmp_path):
+    target = tmp_path / "proj"
+    write(target / ".gitignore", "my-rule/\n")
+    assert cli.main(["--target", str(target), "--force"]) == 0
+    text = (target / ".gitignore").read_text(encoding="utf-8")
+    assert "my-rule/" in text and ".env" in text

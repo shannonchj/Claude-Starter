@@ -247,6 +247,9 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
         return 1
 
     target = Path(target_dir).expanduser().resolve()
+    if target.exists() and not target.is_dir():
+        print(f"目標路徑不是資料夾：{target}", file=sys.stderr)
+        return 1
     target.mkdir(parents=True, exist_ok=True)
     print(f"套用 core + {stack} → {target}")
 

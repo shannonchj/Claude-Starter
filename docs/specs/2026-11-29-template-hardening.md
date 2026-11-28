@@ -352,7 +352,7 @@ tests/
 - 依賴：CP1
 
 ### CP7. CLI 整合測試＋target 檢查修正
-- [ ] 狀態
+- [x] 狀態（修正前 AC44 failed → 修正後 integration 18 passed）
 - 修改內容：`tests/integration/test_cli.py`、`test_init_compat.py`；修 `cli.apply` 的 target-is-file 檢查（AC44）並確認 invalid stack 不建立 target（AC41）
 - 驗證：`uv run pytest tests/integration -v`
 - 預期結果：修正前 AC44 failed；修正後全部 passed（預計 16 items；AC50 在 Windows skip）
