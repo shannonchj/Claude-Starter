@@ -175,20 +175,29 @@ def inject_review_scope(review_md: str, scope_file: Path) -> str:
 
 
 def merge_gitignore(target: Path, sources):
-    """把各來源檔中目標專案還沒有的規則，連同所屬註解一起追加到 .gitignore。"""
+    """把各來源檔中目標專案還沒有的規則，連同所屬註解一起追加到 .gitignore。
+
+    註解視為段落標題：空行或「規則之後的註解」開始新段落；同段落中即使前面的規則
+    已存在，段落註解仍會跟著第一條新增的規則一起加入。
+    """
     gitignore = target / ".gitignore"
     lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
     added = 0
     for src in sources:
         if not src.exists():
             continue
-        block, pending_comments = [], []
+        block, pending_comments, after_rule = [], [], False
         for line in src.read_text(encoding="utf-8").splitlines():
+            is_rule = bool(line.strip()) and not line.startswith("#")
             if not line.strip():
                 pending_comments = []
             elif line.startswith("#"):
+                if after_rule:
+                    pending_comments = []
                 pending_comments.append(line)
-            elif line not in lines and line not in block:
+            elif line in lines or line in block:
+                pass
+            else:
                 comments = [c for c in pending_comments if c not in block]
                 if comments and block:
                     block.append("")
@@ -196,6 +205,7 @@ def merge_gitignore(target: Path, sources):
                 pending_comments = []
                 block.append(line)
                 added += 1
+            after_rule = is_rule
         if block:
             if lines and lines[-1].strip():
                 lines.append("")

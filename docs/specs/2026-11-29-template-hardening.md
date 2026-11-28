@@ -93,7 +93,7 @@ Claude-Starter 是模板產生器（`src/claude_starter/cli.py`，291 行）＋�
 | AC31 | target 已有 `.env` → merge → `.env` 只出現 1 次 | 自動：`test_merge_gitignore.py::test_existing_rule_not_duplicated` | [ ] |
 | AC32 | 連續執行 merge 兩次 → 第二次後檔案 bytes 與第一次後完全相同，stdout 無「更新」 | 自動：`test_merge_gitignore.py::test_idempotent` | [ ] |
 | AC33 | 來源段落 `# 機密\n.env\n.env.*`，target 已有 `.env` → merge → 新增的 `.env.*` 前仍帶 `# 機密`，且該註解只出現 1 次 | 自動：`test_merge_gitignore.py::test_comment_kept_when_first_rule_exists` | [ ] |
-| AC34 | 來源段落 `# A\nruleA`（ruleA 已存在）緊接 `ruleB`（無空行、無註解）→ merge → `# A` 不被錯誤附到 ruleB 前（**疑似缺陷**：先寫測試確認，若現行行為正確則改為固定行為測試） | 自動：`test_merge_gitignore.py::test_stale_comment_not_attached` | [ ] |
+| AC34 | 來源 `# A\nruleA\n# B\nruleB`（ruleA 已存在）→ merge → 只新增 `# B\nruleB`，`# A` 不被接到 ruleB 前（**已確認缺陷並修正**；同段落無新註解時段落註解仍跟隨，見 `test_paragraph_comment_follows_first_new_rule`） | 自動：`test_merge_gitignore.py::test_stale_comment_not_attached` | [ ] |
 | AC35 | 來源檔不存在 → merge → 不丟例外、target 不被建立 | 自動：`test_merge_gitignore.py::test_missing_source` | [ ] |
 
 ### C. CLI 整合測試
@@ -344,7 +344,7 @@ tests/
 - 依賴：CP1
 
 ### CP6. merge_gitignore 測試＋註解歸屬修正
-- [ ] 狀態
+- [x] 狀態（修正前 AC34 failed → 修正後 9 passed；真實模板合併結果與修正前相同）
 - 修改內容：`tests/unit/test_merge_gitignore.py`；若 AC34 測試失敗則修 `pending_comments` 重置邏輯，若通過則保留為固定行為測試並在回報中註明「非缺陷」
 - 驗證：`uv run pytest tests/unit/test_merge_gitignore.py -v`
 - 預期結果：最終 6 passed；回報 AC34 修正前的實際結果
