@@ -127,3 +127,16 @@ def test_plan_feature_architect_cases():
     texts = _texts("plan-feature")
     assert any("啟動 architect" in section(t, "## Required Behavior") for t in texts)
     assert any("啟動 architect" in section(t, "## Forbidden Behavior") for t in texts)
+
+
+def test_ship_covers_manual_items():
+    texts = {p.stem: p.read_text(encoding="utf-8") for p in SCENARIOS if p.parent.name == "ship"}
+    for case, item in (("sensitive-file", "M2"), ("no-remote", "M3"), ("out-of-scope-file", "M4")):
+        assert case in texts, case
+        assert item in texts[case], (case, item)
+
+
+def test_review_security_trigger_cases():
+    texts = _texts("review")
+    assert any("啟動 security-reviewer" in section(t, "## Required Behavior") for t in texts)
+    assert any("啟動 security-reviewer" in section(t, "## Forbidden Behavior") for t in texts)

@@ -93,7 +93,7 @@ docs/testing/skill-evals/
 - 依賴：無
 
 ### CP2. review 與 ship scenarios
-- [ ] 狀態
+- [x] 狀態（review 4、ship 5 個 scenario；verify PASS）
 - 修改內容：review 4 個、ship 5 個 scenario；補 AC10、AC11 測試
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：exit 0
