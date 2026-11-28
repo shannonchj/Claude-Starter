@@ -1,5 +1,4 @@
 import pytest
-
 from conftest import REPO, run_hook
 
 HOOK = REPO / "core" / ".claude" / "hooks" / "protect_files.py"
@@ -11,8 +10,17 @@ def call(tool, path, key="file_path"):
 
 @pytest.mark.parametrize(
     "path",
-    [".env", "./config/.env.local", "/home/u/.ssh/id_rsa", "certs/a.pem", "secrets/x.txt", "src/../.env",
-     "deploy/prod.key", "C:\\proj\\.env", "C:\\proj\\secrets\\db.txt"],
+    [
+        ".env",
+        "./config/.env.local",
+        "/home/u/.ssh/id_rsa",
+        "certs/a.pem",
+        "secrets/x.txt",
+        "src/../.env",
+        "deploy/prod.key",
+        "C:\\proj\\.env",
+        "C:\\proj\\secrets\\db.txt",
+    ],
 )
 def test_blocks_secrets(path):
     r = call("Read", path)
@@ -20,7 +28,9 @@ def test_blocks_secrets(path):
     assert "機密檔案" in r.stderr
 
 
-@pytest.mark.parametrize("path", [".ENV", "Secrets/x", "A.PEM", ".Env.Production", "config/secrets"])
+@pytest.mark.parametrize(
+    "path", [".ENV", "Secrets/x", "A.PEM", ".Env.Production", "config/secrets"]
+)
 def test_case_insensitive(path):
     assert call("Read", path).returncode == 2
 
@@ -42,7 +52,14 @@ def test_lockfile_read_allowed():
 
 
 @pytest.mark.parametrize(
-    "path", ["app/main.py", "docs/secrets-handling.md", "environment.py", "key_utils.py", "src/env/settings.py"]
+    "path",
+    [
+        "app/main.py",
+        "docs/secrets-handling.md",
+        "environment.py",
+        "key_utils.py",
+        "src/env/settings.py",
+    ],
 )
 def test_no_false_positive(path):
     r = call("Edit", path)

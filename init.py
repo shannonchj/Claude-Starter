@@ -6,20 +6,23 @@
     python3 init.py <target-dir> [--force]            # 使用預設技術棧
     python3 init.py <stack> <target-dir> [--force]
 """
+
 import argparse
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from claude_starter.cli import DEFAULT_STACK, apply, print_stacks, use_utf8_stdio  # noqa: E402
+from claude_starter.cli import DEFAULT_STACK, apply, print_stacks, use_utf8_stdio
 
 
 def main() -> int:
     use_utf8_stdio()
     parser = argparse.ArgumentParser(description="claude-starter 初始化（舊用法）")
     parser.add_argument(
-        "args", nargs="*", metavar="[stack] target",
+        "args",
+        nargs="*",
+        metavar="[stack] target",
         help=f"技術棧名稱（stacks/ 下的資料夾，省略時為 {DEFAULT_STACK}）與目標專案路徑",
     )
     parser.add_argument("--force", action="store_true", help="覆蓋已存在的檔案")

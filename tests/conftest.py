@@ -4,6 +4,7 @@
 - fake_templates：在 tmp 建立最小 core/ + stacks/demo/，並把 cli 的模板路徑指過去。
 - run_hook：以子程序執行 hook，只餵 JSON，不執行任何被測命令。
 """
+
 import hashlib
 import json
 import subprocess
@@ -15,7 +16,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-from claude_starter import cli  # noqa: E402
+from claude_starter import cli
 
 WATCHED = ("core", "stacks", "src", "user", "init.py", "pyproject.toml")
 
@@ -51,7 +52,10 @@ def fake_templates(tmp_path, monkeypatch):
     """最小模板根目錄：core/ 與 stacks/demo/、stacks/_template/。"""
     root = tmp_path / "templates"
     core = root / "core"
-    write(core / "CLAUDE.base.md", "# CLAUDE.md\n\n## 環境與指令\n- 佔位\n\n<!-- @@STACK@@ -->\n\n## 核心規則\n- 規則\n")
+    write(
+        core / "CLAUDE.base.md",
+        "# CLAUDE.md\n\n## 環境與指令\n- 佔位\n\n<!-- @@STACK@@ -->\n\n## 核心規則\n- 規則\n",
+    )
     write(core / "REVIEW.md", "# Review\n\n```review-scope\nplaceholder/**\n```\n")
     write(core / ".gitignore", "# 機密\n.env\n")
     write(core / "docs" / "README.md", "docs\n")
@@ -62,7 +66,12 @@ def fake_templates(tmp_path, monkeypatch):
                 "permissions": {"allow": ["Bash(ls:*)"]},
                 "hooks": {
                     "PreToolUse": [
-                        {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -X utf8 core_hook.py"}]}
+                        {
+                            "matcher": "Bash",
+                            "hooks": [
+                                {"type": "command", "command": "python3 -X utf8 core_hook.py"}
+                            ],
+                        }
                     ]
                 },
             }
@@ -73,9 +82,14 @@ def fake_templates(tmp_path, monkeypatch):
     write(demo / "CLAUDE.stack.md", "## 環境與指令\n- demo 指令\n\n## Demo 規則\n- demo\n")
     write(demo / "review-scope.txt", "# 註解\napp/**\n")
     write(demo / "gitignore", "# Demo\n.demo-cache/\n")
-    write(demo / "settings.stack.json", json.dumps({"permissions": {"allow": ["Bash(demo:*)"]}, "_comment": "x"}))
+    write(
+        demo / "settings.stack.json",
+        json.dumps({"permissions": {"allow": ["Bash(demo:*)"]}, "_comment": "x"}),
+    )
     write(demo / "hooks" / "demo_hook.py", "print('demo')\n")
-    write(demo / "skills" / "demo-skill" / "SKILL.md", "---\nname: demo-skill\ndescription: d\n---\n")
+    write(
+        demo / "skills" / "demo-skill" / "SKILL.md", "---\nname: demo-skill\ndescription: d\n---\n"
+    )
     write(demo / "agents" / "demo-agent.md", "agent\n")
     write(root / "stacks" / "_template" / "CLAUDE.stack.md", "## x\n")
     monkeypatch.setattr(cli, "CORE", core)
@@ -95,4 +109,5 @@ def run_hook(script: Path, payload, env=None, timeout=30):
         encoding="utf-8",
         env=env,
         timeout=timeout,
+        check=False,
     )

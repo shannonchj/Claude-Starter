@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from conftest import REPO, cli, write
 
 REAL_FILES = [
@@ -23,7 +22,11 @@ REAL_FILES = [
 
 
 def tree(root: Path):
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
 
 
 @pytest.fixture
@@ -41,6 +44,7 @@ def hook_commands(settings):
 
 
 # ---- 真實模板 ----
+
 
 def test_list(capsys):
     assert cli.main(["--list"]) == 0
@@ -62,11 +66,22 @@ def test_generated_settings_valid(real_target):
         script = h["command"].split('"$CLAUDE_PROJECT_DIR"/')[1]
         assert (real_target / script).is_file(), script
     matchers = {h["command"].rsplit("/", 1)[1]: m for m, h in hook_commands(settings)}
-    assert set(matchers["protect_files.py"].split("|")) == {"Read", "Edit", "MultiEdit", "Write", "Grep"}
+    assert set(matchers["protect_files.py"].split("|")) == {
+        "Read",
+        "Edit",
+        "MultiEdit",
+        "Write",
+        "Grep",
+    }
     ruff = [h for _, h in hook_commands(settings) if h["command"].endswith("ruff_format.py")]
     assert len(ruff) == 1 and 0 < ruff[0]["timeout"] <= 60
     deny = settings["permissions"]["deny"]
-    for rule in ("Bash(git add -A)", "Bash(git add .)", "Bash(git add --all)", "Bash(git commit -a:*)"):
+    for rule in (
+        "Bash(git add -A)",
+        "Bash(git add .)",
+        "Bash(git add --all)",
+        "Bash(git commit -a:*)",
+    ):
         assert rule in deny, rule
     assert "Bash(uv run alembic downgrade:*)" in deny  # stack deny 也合併進來
     assert "sandbox" not in settings  # sandbox 不預設啟用
@@ -81,7 +96,9 @@ def test_generated_markdown(real_target):
     review = (real_target / "REVIEW.md").read_text(encoding="utf-8")
     scope = [
         line.strip()
-        for line in (REPO / "stacks" / "python-fastapi" / "review-scope.txt").read_text(encoding="utf-8").splitlines()
+        for line in (REPO / "stacks" / "python-fastapi" / "review-scope.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
     block = cli.SCOPE_BLOCK.search(review).group(1).strip().splitlines()
@@ -114,6 +131,7 @@ def test_windows_python_cmd(tmp_path, monkeypatch):
 
 # ---- 錯誤輸入 ----
 
+
 def test_invalid_stack(tmp_path, capsys):
     target = tmp_path / "proj"
     assert cli.main(["--stack", "nope", "--target", str(target)]) == 1
@@ -136,6 +154,7 @@ def test_target_is_file(tmp_path, capsys):
 
 
 # ---- fixture 模板 ----
+
 
 def test_apply_custom_stack(fake_templates, tmp_path):
     target = tmp_path / "proj"
@@ -180,8 +199,12 @@ def test_force_overwrites(fake_templates, tmp_path):
     write(target / ".claude" / "hooks" / "core_hook.py", "custom")
     assert cli.main(["--target", str(target), "--force"]) == 0
     assert "## Demo 規則" in (target / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "permissions" in json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert (target / ".claude" / "hooks" / "core_hook.py").read_text(encoding="utf-8") == "print('core')\n"
+    assert "permissions" in json.loads(
+        (target / ".claude" / "settings.json").read_text(encoding="utf-8")
+    )
+    assert (target / ".claude" / "hooks" / "core_hook.py").read_text(
+        encoding="utf-8"
+    ) == "print('core')\n"
 
 
 def test_force_keeps_custom_gitignore(fake_templates, tmp_path):

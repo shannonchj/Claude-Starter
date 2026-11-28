@@ -1,13 +1,14 @@
 """模板結構驗證：JSON 可解析、skill frontmatter、CLAUDE.base.md marker、docs 索引連結。"""
+
 import json
 import re
 
 import pytest
-
 from conftest import REPO, cli
 
 JSON_FILES = sorted(
-    [p for p in (REPO / "core").rglob("*.json")] + list((REPO / "stacks").glob("*/settings.stack.json"))
+    [p for p in (REPO / "core").rglob("*.json")]
+    + list((REPO / "stacks").glob("*/settings.stack.json"))
 )
 SKILL_DIRS = sorted(p for p in REPO.glob("*/.claude/skills/*") if p.is_dir()) + sorted(
     p for p in REPO.glob("stacks/*/skills/*") if p.is_dir()

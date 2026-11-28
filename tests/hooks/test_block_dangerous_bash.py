@@ -1,6 +1,6 @@
 """只把命令字串當 JSON 餵給 hook，不會執行任何被測命令。"""
-import pytest
 
+import pytest
 from conftest import REPO, run_hook
 
 HOOK = REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
@@ -77,14 +77,22 @@ def test_allows(command):
 
 
 @pytest.mark.parametrize("command", KNOWN_GAPS)
-@pytest.mark.xfail(strict=True, reason="regex 無法完整解析 shell，見 core/.claude/hooks/README.md 已知限制")
+@pytest.mark.xfail(
+    strict=True, reason="regex 無法完整解析 shell，見 core/.claude/hooks/README.md 已知限制"
+)
 def test_known_gaps(command):
     assert bash(command).returncode == 2
 
 
 @pytest.mark.parametrize(
     "payload",
-    ["not json", "[1, 2]", '{"tool_name": "Bash"}', '{"tool_input": "rm -rf /"}', '{"tool_input": {"command": 1}}'],
+    [
+        "not json",
+        "[1, 2]",
+        '{"tool_name": "Bash"}',
+        '{"tool_input": "rm -rf /"}',
+        '{"tool_input": {"command": 1}}',
+    ],
 )
 def test_malformed_input_fails_closed(payload):
     r = run_hook(HOOK, payload)

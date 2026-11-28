@@ -1,5 +1,4 @@
 import pytest
-
 from conftest import cli, write
 
 REVIEW = "# Review\n\n```review-scope\nplaceholder/**\n```\n\nend\n"

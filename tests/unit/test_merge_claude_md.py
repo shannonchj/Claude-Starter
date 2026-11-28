@@ -3,7 +3,9 @@ import re
 from conftest import REPO, cli
 
 M = cli.MARKER
-BASE = f"# CLAUDE.md\n\n## 環境與指令\n- 佔位\n\n## 目錄\n- 佔位目錄\n\n{M}\n\n## 核心規則\n- 規則\n"
+BASE = (
+    f"# CLAUDE.md\n\n## 環境與指令\n- 佔位\n\n## 目錄\n- 佔位目錄\n\n{M}\n\n## 核心規則\n- 規則\n"
+)
 
 
 def test_same_heading_replaced():
@@ -72,5 +74,7 @@ def test_real_templates_output_unchanged():
     `uv run python tests/fixtures/regen_golden.py` 重新產生，並在 diff 中確認變化符合預期。"""
     base = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
     stack = (REPO / "stacks" / "python-fastapi" / "CLAUDE.stack.md").read_text(encoding="utf-8")
-    golden = (REPO / "tests" / "fixtures" / "claude_md_python_fastapi.golden.md").read_text(encoding="utf-8")
+    golden = (REPO / "tests" / "fixtures" / "claude_md_python_fastapi.golden.md").read_text(
+        encoding="utf-8"
+    )
     assert cli.merge_claude_md(base, stack) == golden

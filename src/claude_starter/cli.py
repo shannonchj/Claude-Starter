@@ -5,13 +5,13 @@
     claude-starter --list
     claude-starter [--stack <stack>] [--target <dir>] [--force]
 """
+
 import argparse
 import json
 import re
 import shutil
 import sys
 from pathlib import Path
-
 
 
 def _templates_root() -> Path:
@@ -313,11 +313,15 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
     merge_gitignore(target, [CORE / ".gitignore", stack_dir / "gitignore"])
 
     print("\n完成。接下來：")
-    print("  1. 編輯 CLAUDE.md、REVIEW.md、docs/guides/ai-coding-guidelines.md，替換 <...> 佔位內容")
+    print(
+        "  1. 編輯 CLAUDE.md、REVIEW.md、docs/guides/ai-coding-guidelines.md，替換 <...> 佔位內容"
+    )
     print("  2. 確認 REVIEW.md 的 review-scope 符合專案目錄")
     print("  3. 在專案中啟動 claude，執行 /init 補充並人工審核")
     print("  4. 執行 /hooks 確認 hooks 已載入")
-    print("  5. GitHub PR review：repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN；要擋合併就把 summary 設為 required check")
+    print(
+        "  5. GitHub PR review：repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN；要擋合併就把 summary 設為 required check"
+    )
     return 0
 
 
@@ -329,9 +333,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--stack", default=DEFAULT_STACK, help=f"技術棧名稱（預設 {DEFAULT_STACK}）"
     )
-    parser.add_argument(
-        "--target", default=".", help="目標專案路徑（預設為目前所在資料夾）"
-    )
+    parser.add_argument("--target", default=".", help="目標專案路徑（預設為目前所在資料夾）")
     parser.add_argument("--force", action="store_true", help="覆蓋已存在的檔案")
     parser.add_argument("--list", action="store_true", help="列出可用技術棧")
     args = parser.parse_args(argv)

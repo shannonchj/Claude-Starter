@@ -12,4 +12,7 @@ def test_no_headings():
 
 def test_heading_inside_fence_is_content():
     text = "## A\n```md\n## not-heading\n```\nafter\n## B\n"
-    assert cli.split_sections(text) == [("## A", ["```md", "## not-heading", "```", "after"]), ("## B", [])]
+    assert cli.split_sections(text) == [
+        ("## A", ["```md", "## not-heading", "```", "after"]),
+        ("## B", []),
+    ]

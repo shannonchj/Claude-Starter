@@ -1,4 +1,5 @@
 """root CI 設定的字串檢查（不引入 YAML 依賴）。"""
+
 from conftest import REPO
 
 CI = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

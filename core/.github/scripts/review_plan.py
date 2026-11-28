@@ -14,9 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger("review_plan")
 
-SCOPE_BLOCK = re.compile(
-    r"^```review-scope[ \t]*\r?\n(.*?)^```", re.MULTILINE | re.DOTALL
-)
+SCOPE_BLOCK = re.compile(r"^```review-scope[ \t]*\r?\n(.*?)^```", re.MULTILINE | re.DOTALL)
 STATE_MARKER = re.compile(r"<!--\s*claude-review-state:\s*(\{.*?\})\s*-->", re.DOTALL)
 DEFAULT_SCOPE = [("exclude", "vendor/*"), ("exclude", "uv.lock"), ("2", "*")]
 
@@ -62,11 +60,7 @@ def parse_scope(review_md: str) -> list[tuple[str, str]]:
             continue
         key, sep, pattern = line.partition(":")
         key, pattern = key.strip(), pattern.strip()
-        if (
-            not sep
-            or not pattern
-            or (key != "exclude" and key not in {"1", "2", "3", "4"})
-        ):
+        if not sep or not pattern or (key != "exclude" and key not in {"1", "2", "3", "4"}):
             raise ValueError(f"invalid review-scope rule: {raw!r}")
         rules.append((key, pattern))
     if not rules:
@@ -178,9 +172,7 @@ def build_plan(
         elif f.lines is None:
             excluded.append({"path": f.path, "reason": "binary"})
         elif key is None:
-            raise ValueError(
-                f"no review-scope rule matches {f.path!r}; add a catch-all rule"
-            )
+            raise ValueError(f"no review-scope rule matches {f.path!r}; add a catch-all rule")
         elif since is None or f.path in since or f.path in pending:
             to_review.append(ReviewFile(f.path, int(key), f.lines))
 
@@ -199,13 +191,9 @@ def build_plan(
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(
-        level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr
-    )
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--review-md", type=Path, required=True, help="base branch REVIEW.md"
-    )
+    parser.add_argument("--review-md", type=Path, required=True, help="base branch REVIEW.md")
     parser.add_argument(
         "--numstat",
         type=Path,
@@ -217,22 +205,16 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="body of the latest Claude review summary comment",
     )
-    parser.add_argument(
-        "--head-sha", help="PR head commit, used for incremental rounds"
-    )
+    parser.add_argument("--head-sha", help="PR head commit, used for incremental rounds")
     parser.add_argument(
         "--full",
         action="store_true",
         help="ignore previous rounds and review every file",
     )
-    parser.add_argument(
-        "--out", type=Path, required=True, help="where to write the plan JSON"
-    )
+    parser.add_argument("--out", type=Path, required=True, help="where to write the plan JSON")
     args = parser.parse_args(argv)
 
-    review_md = (
-        args.review_md.read_text(encoding="utf-8") if args.review_md.is_file() else ""
-    )
+    review_md = args.review_md.read_text(encoding="utf-8") if args.review_md.is_file() else ""
     prev = (
         args.prev_summary.read_text(encoding="utf-8")
         if args.prev_summary and args.prev_summary.is_file()
@@ -245,9 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         head_sha=args.head_sha,
         full=args.full,
     )
-    args.out.write_text(
-        json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    args.out.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
     log.info(
         "mode=%s files=%d shards=%d excluded=%d",
         plan["mode"],

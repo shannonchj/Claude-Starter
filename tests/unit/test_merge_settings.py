@@ -8,7 +8,9 @@ HOOK_C = {"matcher": "Edit", "hooks": [{"type": "command", "command": "c"}]}
 
 
 def test_permission_lists_dedup():
-    result = cli.merge_settings({"permissions": {"allow": ["A", "B"]}}, {"permissions": {"allow": ["B", "C"]}})
+    result = cli.merge_settings(
+        {"permissions": {"allow": ["A", "B"]}}, {"permissions": {"allow": ["B", "C"]}}
+    )
     assert result["permissions"]["allow"] == ["A", "B", "C"]
 
 

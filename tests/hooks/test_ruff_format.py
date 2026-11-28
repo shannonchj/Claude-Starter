@@ -1,10 +1,9 @@
 """以 PATH 中的假 ruff / uv 執行 hook，不需要真的安裝 ruff。"""
+
 import json
-import os
 import sys
 
 import pytest
-
 from conftest import REPO, run_hook
 
 HOOK = REPO / "stacks" / "python-fastapi" / "hooks" / "ruff_format.py"
