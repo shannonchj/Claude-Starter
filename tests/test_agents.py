@@ -70,3 +70,75 @@ def test_workflow_uses_verifier():
     assert "**verifier**" in review
     assert "Status 非 PASS 時，審查結果不可標為「通過」" in review
     assert "交給 verifier subagent 執行 Quality Gate" in base
+
+
+def load(name):
+    path = AGENTS / f"{name}.md"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def test_all_agents_frontmatter():
+    agents = sorted(AGENTS.glob("*.md"))
+    assert len(agents) >= 5
+    for path in agents:
+        fields = frontmatter(path.read_text(encoding="utf-8"))
+        assert fields.get("name", "").strip() == path.stem, path.name
+        assert fields.get("description", "").strip(), path.name
+        assert fields.get("tools", "").strip(), path.name
+
+
+# ---- architect ----
+
+
+def test_architect_tools():
+    assert frontmatter(load("architect"))["name"].strip() == "architect"
+    assert tools_of("architect") == {"Read", "Grep", "Glob"}
+
+
+def test_architect_output_contract():
+    text = load("architect")
+    for heading in (
+        "## Current Architecture",
+        "## Proposed Options",
+        "## Recommendation",
+        "## Impact",
+        "## ADR Needed",
+        "## Open Questions",
+    ):
+        assert heading in text, heading
+
+
+def test_architect_triggers():
+    text = load("architect")
+    for trigger in (
+        "多個模組或多層",
+        "DB schema / migration",
+        "新增第三方服務或 SDK",
+        "API contract 重大改動",
+        "重構既有架構",
+        "多種方案有顯著 trade-off",
+    ):
+        assert trigger in text, trigger
+
+
+def test_architect_non_triggers():
+    text = load("architect")
+    for item in ("小型 bug", "typo", "單檔簡單修改"):
+        assert item in text, item
+
+
+def test_architect_evidence_rule():
+    assert "每個關於現況的敘述都要附 `檔案:行號`" in load("architect")
+    assert "查不到的寫進 Open Questions，不可假設" in load("architect")
+
+
+def test_architect_restrictions():
+    text = load("architect")
+    assert "不可修改任何檔案" in text
+    assert "推薦方案由主對話與使用者確認" in text
+
+
+def test_architect_requires_alternatives():
+    text = load("architect")
+    assert "### Option A" in text and "### Option B" in text
+    assert "只有一個可行方案時要說明理由" in text

@@ -118,7 +118,7 @@
 分支：`feat/architect-agent`（CP1–CP2）→ `feat/security-reviewer-agent`（CP3–CP4）→ `docs/agent-task-contract`（CP5–CP7）。
 
 ### CP1. architect agent
-- [ ] 狀態
+- [x] 狀態（實作前 8 failed → 實作後 15 passed；verify exit 0）
 - 修改內容：`tests/test_agents.py` 補 AC1–AC7、AC30 → 新增 `architect.md`；`test_cli.py` REAL_FILES
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 AC1–AC7 對應測試 failed；實作後 exit 0
