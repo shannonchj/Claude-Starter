@@ -73,7 +73,9 @@ def merge_settings(base: dict, extra: dict) -> dict:
         elif key == "hooks":
             hooks = result.setdefault("hooks", {})
             for event, entries in value.items():
-                hooks.setdefault(event, []).extend(entries)
+                current = hooks.setdefault(event, [])
+                # 與既有 entry 完全相同就略過，避免同一個 hook 被註冊兩次
+                current.extend(json.loads(json.dumps(e)) for e in entries if e not in current)
         elif key.startswith("_"):
             continue
         else:

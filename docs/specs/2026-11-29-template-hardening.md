@@ -320,7 +320,7 @@ tests/
 - 依賴：CP1
 
 ### CP3. merge_settings 測試＋hook 重複修正
-- [ ] 狀態
+- [x] 狀態（修正前 1 failed / 6 passed → 修正後 7 passed）
 - 修改內容：`tests/unit/test_merge_settings.py` → 先跑確認 `test_identical_hook_entry_not_duplicated` 失敗 → 修 `cli.merge_settings`
 - 驗證：`uv run pytest tests/unit/test_merge_settings.py -v`
 - 預期結果：修正前 1 failed / 5 passed；修正後 6 passed
