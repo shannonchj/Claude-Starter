@@ -384,7 +384,7 @@ tests/
 - 依賴：CP7
 
 ### CP11. ruff_format 重寫
-- [ ] 狀態
+- [x] 狀態（已再次核對官方 PostToolUse 欄位；修正前 6 failed → 修正後 13 passed）
 - 修改內容：先查官方文件確認 PostToolUse `additionalContext` 欄位格式；`tests/hooks/test_ruff_format.py`（假 ruff）→ 改 hook → `settings.stack.json` 加 `timeout: 60` → `test_cli.py` 補 AC74 assertion
 - 驗證：`uv run pytest tests/hooks/test_ruff_format.py tests/integration/test_cli.py -v`
 - 預期結果：修正前 AC69、AC71–AC73 failed；修正後全部 passed（Windows 上 ruff 測試 skip）

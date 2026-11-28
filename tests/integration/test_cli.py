@@ -63,6 +63,8 @@ def test_generated_settings_valid(real_target):
         assert (real_target / script).is_file(), script
     matchers = {h["command"].rsplit("/", 1)[1]: m for m, h in hook_commands(settings)}
     assert set(matchers["protect_files.py"].split("|")) == {"Read", "Edit", "MultiEdit", "Write", "Grep"}
+    ruff = [h for _, h in hook_commands(settings) if h["command"].endswith("ruff_format.py")]
+    assert len(ruff) == 1 and 0 < ruff[0]["timeout"] <= 60
 
 
 def test_generated_markdown(real_target):
