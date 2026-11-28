@@ -312,7 +312,7 @@ tests/
 - 依賴：CP0
 
 ### CP2. copy_tree / write_if_allowed 測試
-- [ ] 狀態
+- [x] 狀態（11 passed）
 - 修改內容：`tests/unit/test_copy_tree.py`、`test_write_if_allowed.py`（只固定現行行為，不改 cli）
 - 驗證：`uv run pytest tests/unit/test_copy_tree.py tests/unit/test_write_if_allowed.py -v`
 - 預期結果：全部 passed（預計 9 個 test items），0 failed
