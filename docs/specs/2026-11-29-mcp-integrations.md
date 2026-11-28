@@ -102,7 +102,7 @@ GitHub 範例需要 token：文件建議以個人 scope 加入（`claude mcp add
 分支：`docs/mcp-integrations`。
 
 ### CP1. MCP 測試與 Core 不變條件
-- [ ] 狀態
+- [x] 狀態（2 passed；verify exit 0）
 - 修改內容：`tests/test_mcp.py`（AC1、AC2 先通過，其餘先 failed）；`verify.py` TEMPLATE_TESTS 加入——為保持 CP 全綠，CP1 只提交 AC1、AC2 測試
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：exit 0
