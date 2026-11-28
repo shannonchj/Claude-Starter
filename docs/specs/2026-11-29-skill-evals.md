@@ -85,7 +85,7 @@ docs/testing/skill-evals/
 分支：`docs/skill-evals`。
 
 ### CP1. 框架與結構測試
-- [ ] 狀態
+- [x] 狀態（實作前 5 failed → 26 passed；verify exit 0）
 - 修改內容：`tests/test_skill_evals.py`（AC1–AC9 結構測試）→ README、results-template、plan-feature 4 個 scenario；`verify.py` TEMPLATE_TESTS——為保持全綠，AC7 在 CP1 只對已建立的 skill 檢查涵蓋，CP3 改為要求全部 skill
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 failed；實作後 exit 0
