@@ -65,6 +65,10 @@ def test_generated_settings_valid(real_target):
     assert set(matchers["protect_files.py"].split("|")) == {"Read", "Edit", "MultiEdit", "Write", "Grep"}
     ruff = [h for _, h in hook_commands(settings) if h["command"].endswith("ruff_format.py")]
     assert len(ruff) == 1 and 0 < ruff[0]["timeout"] <= 60
+    deny = settings["permissions"]["deny"]
+    for rule in ("Bash(git add -A)", "Bash(git add .)", "Bash(git add --all)", "Bash(git commit -a:*)"):
+        assert rule in deny, rule
+    assert "Bash(uv run alembic downgrade:*)" in deny  # stack deny 也合併進來
 
 
 def test_generated_markdown(real_target):

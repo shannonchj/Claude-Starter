@@ -392,7 +392,7 @@ tests/
 - 依賴：CP7
 
 ### CP12. `/ship` 與授權規則統一
-- [ ] 狀態
+- [x] 狀態（修正前 6 failed → 修正後 10 passed；AC80–82 記錄於 docs/testing/manual-verification.md M2–M4）
 - 修改內容：`tests/test_skill_contracts.py`（AC75–AC78、AC86）→ 改 `ship/SKILL.md`、`CLAUDE.base.md`、`user/CLAUDE.md`、`core/.claude/settings.json` deny → `test_cli.py` 補 AC79；spec 附錄寫入 S1–S3 手動情境
 - 驗證：`uv run pytest tests/test_skill_contracts.py tests/integration/test_cli.py tests/test_template_structure.py -v`；`wc -l core/CLAUDE.base.md`
 - 預期結果：全部 passed；`CLAUDE.base.md` ≤ 100 行

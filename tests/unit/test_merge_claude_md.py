@@ -68,6 +68,8 @@ def test_trailing_newline_and_no_blank_runs():
 
 
 def test_real_templates_output_unchanged():
+    """真實模板的合併結果。刻意修改 CLAUDE.base.md / CLAUDE.stack.md 後執行
+    `uv run python tests/fixtures/regen_golden.py` 重新產生，並在 diff 中確認變化符合預期。"""
     base = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
     stack = (REPO / "stacks" / "python-fastapi" / "CLAUDE.stack.md").read_text(encoding="utf-8")
     golden = (REPO / "tests" / "fixtures" / "claude_md_python_fastapi.golden.md").read_text(encoding="utf-8")
