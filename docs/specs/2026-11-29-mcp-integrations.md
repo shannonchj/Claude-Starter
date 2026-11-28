@@ -1,6 +1,6 @@
 # MCP Integrations（Phase 4 / P2）
 
-- 狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄）
+- 狀態：完成（自動驗收全數通過；M16、M17 待手動）。原狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄）
 - 日期：2026-11-29
 - 來源：`docs/requirements/improvement-spec.md` §10
 
@@ -46,23 +46,23 @@
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC1 | `core/.mcp.json` → JSON 為 `{"mcpServers": {}}` | 自動：`tests/test_mcp.py::test_core_has_no_mcp_servers` | [ ] |
-| AC2 | 產生的 `.claude/settings.json` → `permissions.allow` 沒有任何 `mcp__` 開頭的規則 | 自動：`test_mcp.py::test_permissions_not_loosened` | [ ] |
-| AC3 | `core/docs/integrations/mcp/` → 有 `overview.md`、`security.md`、`setup.md`，且都被 `core/docs/README.md` 連結 | 自動：`test_mcp.py::test_docs_exist_and_indexed` | [ ] |
-| AC4 | 每個 integration 文件（documentation、github-readonly、postgres-readonly）→ 含 `## 用途`、`## 權限`、`## 安裝`、`## 設定`、`## 風險`、`## 驗證`、`## 移除` 七段 | 自動：`test_mcp.py::test_integration_doc_sections`（parametrize 3 份） | [ ] |
-| AC5 | 每個 integration 文件 → 第一行說明含 `Read-only` 或 `Write-capable` 標記 | 自動：`test_mcp.py::test_access_level_label` | [ ] |
-| AC6 | `examples/*.json` → 皆可解析，根 key 為 `mcpServers`，每個 server 有 `type` | 自動：`test_mcp.py::test_examples_valid` | [ ] |
-| AC7 | 有 `url` 的範例 server → `type` 為 `http`（不使用 deprecated 的 `sse`） | 自動：`test_mcp.py::test_examples_use_http` | [ ] |
-| AC8 | 所有範例 → 不含 token 樣式字串（`ghp_`、`github_pat_`、`sk-`、`xox`、`Bearer ` 後接非 `${` 的值） | 自動：`test_mcp.py::test_examples_have_no_secrets` | [ ] |
-| AC9 | GitHub 範例 → URL 以 `/readonly` 結尾 | 自動：`test_mcp.py::test_github_example_is_readonly` | [ ] |
-| AC10 | 不存在 postgres 範例 JSON；`postgres-readonly.md` 寫明「官方 reference server 已封存」與選型要求（read-only 帳號、僅本地 / 開發 DB、不可提供 production credential） | 自動：`test_mcp.py::test_postgres_requirements_only` | [ ] |
-| AC11 | `security.md` → 含：server 來源審查、read-only 與 write-capable 分開、secret 不進版本控制、prompt injection 風險、`mcp__<server>__*` permission 規則寫法、DB 只連本地 / 開發環境 | 自動：`test_mcp.py::test_security_topics` | [ ] |
-| AC12 | `setup.md` → 含 `claude mcp add`、`claude mcp list`、`claude mcp remove`、`/mcp`、scope 說明（local / project / user） | 自動：`test_mcp.py::test_setup_commands` | [ ] |
-| AC13 | `core/docs/security/security-model.md` → 控制層表後有指向 MCP 安全文件的連結 | 自動：`test_mcp.py::test_security_model_links_mcp` | [ ] |
-| AC14 | 套用 starter → 產生專案含 `docs/integrations/mcp/overview.md` 與 `examples/documentation.json` | 自動：`tests/integration/test_cli.py::test_apply_default_stack_real_templates` | [ ] |
-| AC15 | 真實 session：把 `examples/documentation.json` 合併進 tmp 專案 `.mcp.json` → 啟動 Claude Code → `/mcp` 顯示 context7 connected，詢問一個函式庫文件能取得結果 | 手動：需網路與真實 session（M16 前半） | [ ] |
-| AC16 | 真實 session：GitHub read-only 範例以個人 scope 設定 → 請 Claude 建立 issue → 沒有可用的寫入工具 | 手動：需 GitHub token（M17） | [ ] |
-| AC17 | 真實 session：`.mcp.json` headers 中 `${CONTEXT7_API_KEY}` 未設定 → 確認 Claude Code 的展開與警告行為，結果寫入 setup.md | 手動：M16 後半 | [ ] |
+| AC1 | `core/.mcp.json` → JSON 為 `{"mcpServers": {}}` | 自動：`tests/test_mcp.py::test_core_has_no_mcp_servers` | [x] |
+| AC2 | 產生的 `.claude/settings.json` → `permissions.allow` 沒有任何 `mcp__` 開頭的規則 | 自動：`test_mcp.py::test_permissions_not_loosened` | [x] |
+| AC3 | `core/docs/integrations/mcp/` → 有 `overview.md`、`security.md`、`setup.md`，且都被 `core/docs/README.md` 連結 | 自動：`test_mcp.py::test_docs_exist_and_indexed` | [x] |
+| AC4 | 每個 integration 文件（documentation、github-readonly、postgres-readonly）→ 含 `## 用途`、`## 權限`、`## 安裝`、`## 設定`、`## 風險`、`## 驗證`、`## 移除` 七段 | 自動：`test_mcp.py::test_integration_doc_sections`（parametrize 3 份） | [x] |
+| AC5 | 每個 integration 文件 → 第一行說明含 `Read-only` 或 `Write-capable` 標記 | 自動：`test_mcp.py::test_access_level_label` | [x] |
+| AC6 | `examples/*.json` → 皆可解析，根 key 為 `mcpServers`，每個 server 有 `type` | 自動：`test_mcp.py::test_examples_valid` | [x] |
+| AC7 | 有 `url` 的範例 server → `type` 為 `http`（不使用 deprecated 的 `sse`） | 自動：`test_mcp.py::test_examples_use_http` | [x] |
+| AC8 | 所有範例 → 不含 token 樣式字串（`ghp_`、`github_pat_`、`sk-`、`xox`、`Bearer ` 後接非 `${` 的值） | 自動：`test_mcp.py::test_examples_have_no_secrets` | [x] |
+| AC9 | GitHub 範例 → URL 以 `/readonly` 結尾 | 自動：`test_mcp.py::test_github_example_is_readonly` | [x] |
+| AC10 | 不存在 postgres 範例 JSON；`postgres-readonly.md` 寫明「官方 reference server 已封存」與選型要求（read-only 帳號、僅本地 / 開發 DB、不可提供 production credential） | 自動：`test_mcp.py::test_postgres_requirements_only` | [x] |
+| AC11 | `security.md` → 含：server 來源審查、read-only 與 write-capable 分開、secret 不進版本控制、prompt injection 風險、`mcp__<server>__*` permission 規則寫法、DB 只連本地 / 開發環境 | 自動：`test_mcp.py::test_security_topics` | [x] |
+| AC12 | `setup.md` → 含 `claude mcp add`、`claude mcp list`、`claude mcp remove`、`/mcp`、scope 說明（local / project / user） | 自動：`test_mcp.py::test_setup_commands` | [x] |
+| AC13 | `core/docs/security/security-model.md` → 控制層表後有指向 MCP 安全文件的連結 | 自動：`test_mcp.py::test_security_model_links_mcp` | [x] |
+| AC14 | 套用 starter → 產生專案含 `docs/integrations/mcp/overview.md` 與 `examples/documentation.json` | 自動：`tests/integration/test_cli.py::test_apply_default_stack_real_templates` | [x] |
+| AC15 | 真實 session：把 `examples/documentation.json` 合併進 tmp 專案 `.mcp.json` → 啟動 Claude Code → `/mcp` 顯示 context7 connected，詢問一個函式庫文件能取得結果 | 手動：需網路與真實 session（M16 前半） | 待手動（M16） |
+| AC16 | 真實 session：GitHub read-only 範例以個人 scope 設定 → 請 Claude 建立 issue → 沒有可用的寫入工具 | 手動：需 GitHub token（M17） | 待手動（M17） |
+| AC17 | 真實 session：`.mcp.json` headers 中 `${CONTEXT7_API_KEY}` 未設定 → 確認 Claude Code 的展開與警告行為，結果寫入 setup.md | 手動：M16 後半 | 待手動（M16） |
 
 ## 設計
 
@@ -126,7 +126,7 @@ GitHub 範例需要 token：文件建議以個人 scope 加入（`claude mcp add
 - 依賴：CP2
 
 ### CP4. 整體驗收
-- [ ] 狀態
+- [x] 狀態（verify 4 PASS；smoke exit 0，.mcp.json 仍為空、docs/integrations/mcp/ 齊全）
 - 驗證：`uv run python scripts/verify.py verify`；smoke 套用並檢查 `docs/integrations/mcp/`、`.mcp.json` 仍為空
 - 預期結果：verify 4 PASS、exit 0；smoke exit 0
 - 對應驗收條件：全部
