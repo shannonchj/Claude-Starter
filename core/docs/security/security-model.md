@@ -22,4 +22,6 @@ AI 協作的安全控制分成多層，每層各有職責與限制。**任何一
 - External mutation（push、PR、deployment、外部 API 寫入、DB 寫入）需明確確認；`/ship` 的一次性授權範圍見 `permission-policy.md`
 - Deployment、production 操作不屬於一般開發授權
 
+MCP server 擴大了 agent 可接觸的範圍，規範見 [MCP 安全規範](../integrations/mcp/security.md)。
+
 細節：[permission-policy.md](permission-policy.md)、[sandbox-policy.md](sandbox-policy.md)、`.claude/hooks/README.md`。

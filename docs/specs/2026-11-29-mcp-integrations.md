@@ -110,7 +110,7 @@ GitHub 範例需要 token：文件建議以個人 scope 加入（`claude mcp add
 - 依賴：無
 
 ### CP2. overview / security / setup 文件
-- [ ] 狀態
+- [x] 狀態（實作前 4 failed → passed；verify exit 0；overview 對 integration 文件的連結於 CP3 補齊）
 - 修改內容：補 AC3、AC11–AC13 測試 → 新增三份文件、更新 `core/docs/README.md`、`security-model.md`
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前新增測試 failed；實作後 exit 0
