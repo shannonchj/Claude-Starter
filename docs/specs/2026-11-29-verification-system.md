@@ -200,7 +200,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：CP3
 
 ### CP5. python-fastapi Quality Gate
-- [ ] 狀態
+- [x] 狀態（實作前 5 failed → 實作後 20 passed；verify exit 0）
 - 修改內容：`test_quality_gate.py`（AC13–AC16）→ 改 `stacks/python-fastapi/CLAUDE.stack.md`（移除「環境與指令」測試 / Lint / 型別行，新增 `## Quality Gate`）；重新產生 golden
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 AC13–AC15 failed；實作後 exit 0

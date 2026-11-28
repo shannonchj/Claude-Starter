@@ -82,3 +82,50 @@ def test_references_use_quality_gate(rel):
     text = (REPO / rel).read_text(encoding="utf-8")
     assert "Quality Gate" in text
     assert "「環境與指令」中的" not in text
+
+
+def py_gate():
+    return item_lines(section(generated(), "Quality Gate"))
+
+
+def test_python_fastapi_fills_all():
+    items = py_gate()
+    assert list(items) == ITEMS
+    for item, value in items.items():
+        assert "<" not in value, item
+        assert "`" in value, item
+
+
+def test_lint_separated_from_autofix():
+    items = py_gate()
+    assert "--fix" not in items["Lint"]
+    assert "--fix" in items["Lint 自動修正"]
+    others = {k: v for k, v in items.items() if k != "Lint 自動修正"}
+    assert not [k for k, v in others.items() if "--fix" in v]
+
+
+def test_full_verification_composition():
+    full = py_gate()["完整驗證"]
+    parts = ["ruff format --check", "ruff check .", "mypy", "pytest"]
+    positions = [full.index(p) for p in parts]
+    assert positions == sorted(positions)
+    assert "--fix" not in full
+
+
+def test_commands_allowed_by_stack_settings():
+    import json
+
+    settings = json.loads(
+        (REPO / "stacks" / "python-fastapi" / "settings.stack.json").read_text(encoding="utf-8")
+    )
+    allow = settings["permissions"]["allow"]
+    tools = set(re.findall(r"uv run (\w+)", section(generated(), "Quality Gate")))
+    assert tools == {"ruff", "mypy", "pytest"}
+    for tool in tools:
+        assert f"Bash(uv run {tool}:*)" in allow, tool
+
+
+def test_python_fastapi_env_section_has_no_check_commands():
+    env = item_lines(section(generated(), "環境與指令"))
+    for removed in ("測試", "Lint", "型別"):
+        assert removed not in env, removed

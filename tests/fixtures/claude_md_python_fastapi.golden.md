@@ -8,20 +8,18 @@
 ## 環境與指令
 - Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + PostgreSQL 16 + Alembic，套件管理使用 uv
 - 安裝：`uv sync`
-- 測試：`uv run pytest -x -q`（單一：`uv run pytest tests/path/test_x.py -q`）
-- Lint：`uv run ruff check --fix . && uv run ruff format .`
-- 型別：`uv run mypy app`
 - 執行：`uv run fastapi dev app/main.py`（本地 DB：`docker compose up -d db`）
 - Migration：產生 `uv run alembic revision --autogenerate -m "<描述>"`，套用 `uv run alembic upgrade head`
 
 ## Quality Gate
-- Format check：`<format check command>`
-- Lint：`<lint command>`（只檢查，不修改）
-- Lint 自動修正：`<lint fix command>`（會修改程式碼，只在使用者同意或明確的修正流程中執行）
-- 型別：`<type check command>`
-- 單元測試：`<unit test command>`（單一：`<single test command>`）
-- 整合測試：`<integration test command>`（需要的外部資源，例如本地 DB）
-- 完整驗證：`<full verification command>`
+- Format check：`uv run ruff format --check .`
+- Lint：`uv run ruff check .`（只檢查，不修改）
+- Lint 自動修正：`uv run ruff check --fix . && uv run ruff format .`（會修改程式碼，只在使用者同意或明確的修正流程中執行）
+- 型別：`uv run mypy app`
+- 單元測試：`uv run pytest -x -q`（單一：`uv run pytest tests/path/test_x.py -q`）
+- 整合測試：`docker compose up -d db` 後 `uv run pytest -q`（使用獨立 test DB，見 `tests/conftest.py`）
+- 完整驗證：`uv run ruff format --check . && uv run ruff check . && uv run mypy app && uv run pytest -q`
+- ruff、mypy、pytest 須在專案 dev 依賴中；`uv run` 找不到工具時回報 BLOCKED，建議 `uv add --dev <tool>`（新增依賴前先詢問使用者）
 
 ## 目錄
 - `app/main.py`：FastAPI 進入點、router 註冊
