@@ -360,7 +360,7 @@ tests/
 - 依賴：CP2–CP6
 
 ### CP8. 模板結構驗證
-- [ ] 狀態
+- [x] 狀態（11 passed；現有模板無斷連結）
 - 修改內容：`tests/test_template_structure.py`（AC52–AC55）
 - 驗證：`uv run pytest tests/test_template_structure.py -v`
 - 預期結果：全部 passed；若現有模板有斷連結或 frontmatter 不符，先回報再修
