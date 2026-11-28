@@ -141,7 +141,7 @@ TEXT = {"permission_prompt": "Claude Code 需要你的確認", "idle_prompt": "C
 - 依賴：無
 
 ### CP2. notify.py
-- [ ] 狀態
+- [x] 狀態（實作前 8 failed → 9 passed；verify PASS）
 - 修改內容：`tests/hooks/test_notify.py`（AC10–AC17）→ `core/.claude/hooks/notify.py`
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 failed；實作後 exit 0（假執行檔測試 Windows skip）
