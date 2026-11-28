@@ -1,0 +1,67 @@
+# CLAUDE.md
+
+維護原則：這裡只放每次都用得到的基礎資訊，控制在 100 行內；細節寫進 `docs/` 對應文件，這裡只留指標。規則改了就改這份檔案（進 git review），不要只在對話中口頭交代。
+
+## 專案
+<一到三句：要做什麼、給誰用、目前階段、執行環境。>品質重點：<例如 正確性 > 安全性 > 穩定性 > 效能>。
+
+## 環境與指令
+- Python 3.12 + FastAPI + SQLAlchemy 2.0 (async) + PostgreSQL 16 + Alembic，套件管理使用 uv
+- 安裝：`uv sync`
+- 測試：`uv run pytest -x -q`（單一：`uv run pytest tests/path/test_x.py -q`）
+- Lint：`uv run ruff check --fix . && uv run ruff format .`
+- 型別：`uv run mypy app`
+- 執行：`uv run fastapi dev app/main.py`（本地 DB：`docker compose up -d db`）
+- Migration：產生 `uv run alembic revision --autogenerate -m "<描述>"`，套用 `uv run alembic upgrade head`
+
+## 目錄
+- `app/main.py`：FastAPI 進入點、router 註冊
+- `app/api/`：路由層（只做參數驗證與呼叫 service，不寫商業邏輯）
+- `app/services/`：商業邏輯
+- `app/repositories/`：DB 存取（SQLAlchemy 查詢只能出現在這裡）
+- `app/models/`：SQLAlchemy ORM models
+- `app/schemas/`：Pydantic request/response schemas
+- `app/core/`：設定（pydantic-settings）、DB session、例外處理、安全性
+- `alembic/`：migrations
+- `tests/`：結構對應 `app/`
+
+## 技術棧規則
+- SQLAlchemy 2.0 async 寫法（`select()` + `AsyncSession`），不使用 `session.query()`
+- Pydantic v2（`model_config`、`model_validate`），不使用 v1 的 `Config` / `parse_obj`
+- 依賴注入一律用 `Depends`；DB session 從 `app/core/db.py:get_session` 取得
+- ORM model 不可直接回傳，必須轉成 `schemas/` 的 response model
+- 所有函式加型別註記
+- 錯誤用自訂例外 + `app/core/exceptions.py` 的 handler，不在 router 寫 try/except
+- 設定值從環境變數讀取（`app/core/config.py`），不可寫死
+- 修改 model 後必須產生 migration，並人工檢查 autogenerate 結果；不要修改已存在的 migration 檔，只能新增
+- 金額用 `Numeric`；時間一律 `TIMESTAMP WITH TIME ZONE`（UTC）
+- 新功能或修 bug 必須附測試；使用獨立 test DB（見 `tests/conftest.py`）；API 測試使用 `httpx.AsyncClient` + `pytest-asyncio`
+
+## 需要時再讀的文件
+| 要做的事 | 先讀 |
+|---|---|
+| 分層、資料流、模組職責、外部依賴 | `docs/architecture/overview.md` |
+| 開發規範、文件同步對照、回報格式 | `docs/guides/ai-coding-guidelines.md` |
+| 目前進度（長任務開始時讀） | `docs/progress.md` |
+| 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
+| PR review 規則（`/review` 與 GitHub review 共用） | `REVIEW.md` |
+| **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |
+
+## 核心規則
+- 任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問我
+- 不可猜測第三方 API、設定或 enum；查不到就列出待確認事項，或寫小腳本實測
+- 一次只做一個可驗收的功能；改了欄位、規格、測試流程或架構，要同步更新 `docs/`
+- 單元測試不可依賴外部服務或實機；沒實際跑過的測試不可回報為通過
+- 不讀取、不修改 `.env`、金鑰、憑證（`.env.example` 例外：可讀寫，新增設定項時同步更新，只放佔位值）
+- 未經詢問不新增或升級依賴，不手動編輯 lockfile
+- 用 logging 不用 print；不加多餘註解與沒被要求的功能；需求不確定時先提問
+
+## Git
+- 分支 `feat/`、`fix/`、`chore/<主題>`；不可直接 push 到 main，一律開 PR；Conventional Commits
+- 不進 git：<資料、產出物、授權不可轉讓的檔案>
+
+## 工作方式
+- 較大的改動先用 Plan mode 提出計畫，確認後再實作
+- 完成前要跑「環境與指令」中的測試與 lint，全部通過才算完成；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
+- 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
+- 回覆使用繁體中文；程式碼、識別名稱、commit 訊息使用英文

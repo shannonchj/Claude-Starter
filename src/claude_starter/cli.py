@@ -83,11 +83,32 @@ def merge_settings(base: dict, extra: dict) -> dict:
     return result
 
 
+def _outside_fence(lines):
+    """回傳每一行是否在 code fence（``` 或 ~~~）之外；fence 標記行本身視為 fence 內。"""
+    flags, fence = [], None
+    for line in lines:
+        mark = line.lstrip()[:3]
+        if fence is None and mark in ("```", "~~~"):
+            fence = mark
+            flags.append(False)
+        elif fence is not None and mark == fence:
+            fence = None
+            flags.append(False)
+        else:
+            flags.append(fence is None)
+    return flags
+
+
+def _is_heading(line: str, outside: bool) -> bool:
+    return outside and line.startswith("## ")
+
+
 def split_sections(text: str):
-    """切成 [(標題行, 內容行)]，只認 `## ` 二級標題；第一個標題之前的內容丟棄。"""
+    """切成 [(標題行, 內容行)]，只認 code fence 外的 `## ` 二級標題；第一個標題之前的內容丟棄。"""
+    lines = text.splitlines()
     sections, heading, body = [], None, []
-    for line in text.splitlines():
-        if line.startswith("## "):
+    for line, outside in zip(lines, _outside_fence(lines)):
+        if _is_heading(line, outside):
             if heading is not None:
                 sections.append((heading, body))
             heading, body = line.strip(), []
@@ -99,22 +120,36 @@ def split_sections(text: str):
 
 
 def merge_claude_md(base: str, stack: str) -> str:
-    """stack 中與 base 同名的 `##` 段落取代 base 內容，其餘段落插入 MARKER 位置。"""
+    """stack 中與 base 同名的 `##` 段落取代 base 內容，其餘段落插入 MARKER 位置。
+
+    - 只認 code fence 外的標題與 MARKER
+    - base 有重複標題時只取代第一個
+    - 多個 MARKER 時插入第一個位置，其餘移除；沒有 MARKER 時附加在檔尾
+    """
     lines = base.splitlines()
     extra = []
     for heading, body in split_sections(stack):
         body = "\n".join(body).strip("\n").splitlines()
-        if heading not in lines:
+        outside = _outside_fence(lines)
+        start = next(
+            (i for i, line in enumerate(lines) if outside[i] and line.strip() == heading), None
+        )
+        if start is None:
             extra += [heading, *body, ""]
             continue
-        start = lines.index(heading) + 1
+        start += 1
         end = start
-        while end < len(lines) and not lines[end].startswith("## ") and lines[end] != MARKER:
+        while end < len(lines) and not (
+            _is_heading(lines[end], outside[end]) or (outside[end] and lines[end] == MARKER)
+        ):
             end += 1
         lines[start:end] = [*body, ""]
-    if MARKER in lines:
-        i = lines.index(MARKER)
-        lines[i : i + 1] = extra
+    outside = _outside_fence(lines)
+    markers = [i for i, line in enumerate(lines) if outside[i] and line == MARKER]
+    if markers:
+        for i in reversed(markers[1:]):
+            del lines[i]
+        lines[markers[0] : markers[0] + 1] = extra
     elif extra:
         lines += ["", *extra]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).rstrip() + "\n"

@@ -328,7 +328,7 @@ tests/
 - 依賴：CP1
 
 ### CP4. split_sections / merge_claude_md 測試＋fence、多 MARKER 修正
-- [ ] 狀態
+- [x] 狀態（修正前 4 failed / 9 passed → 修正後 13 passed；真實模板 golden 不變）
 - 修改內容：先在 CP4 開始時把真實模板 `merge_claude_md(base, python-fastapi stack)` 的輸出存為 `tests/fixtures/claude_md_python_fastapi.golden.md`；`tests/unit/test_split_sections.py`、`test_merge_claude_md.py`；修 `cli.split_sections`、`cli.merge_claude_md`，docstring 寫明重複標題只取代第一個
 - 驗證：`uv run pytest tests/unit/test_split_sections.py tests/unit/test_merge_claude_md.py -v`
 - 預期結果：修正前 AC21、AC22 對應 2 failed；修正後全部 passed；golden 比對測試（真實模板輸出不變）passed
