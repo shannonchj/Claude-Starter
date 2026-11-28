@@ -122,3 +122,11 @@ def test_optional_hooks_docs():
         "通知不含任務內容",
     ):
         assert item in text, item
+
+
+def test_root_docs_index_links_resolve():
+    path = REPO / "docs" / "README.md"
+    links = [link for link in LINK.findall(path.read_text(encoding="utf-8")) if "://" not in link]
+    assert len(links) >= 8
+    missing = [link for link in links if not (path.parent / link).exists()]
+    assert not missing, missing
