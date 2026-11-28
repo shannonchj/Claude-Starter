@@ -11,9 +11,10 @@ def test_triggers():
     assert "  push:\n    branches: [main]" in on
 
 
-def test_runs_pytest():
+def test_runs_verify():
     assert "run: uv sync --group dev" in CI
-    assert "run: uv run pytest" in CI
+    assert "run: uv run python scripts/verify.py verify" in CI
+    assert "pytest" not in CI
 
 
 def test_matrix():

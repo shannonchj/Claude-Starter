@@ -155,14 +155,20 @@ python3 init.py <stack> ../my-project [--force]
 ## 開發 Starter 本身
 
 ```bash
-uv sync --group dev          # 安裝 pytest（dev group，不影響 runtime 依賴）
-uv run pytest                # 全部測試：generator、CLI、hooks、模板結構、skill contract
-uv run pytest tests/hooks -rx   # 只跑 hooks，並列出已知限制（xfail）
+uv sync --group dev                              # 安裝 pytest、ruff（dev group，不影響 runtime 依賴）
+uv run python scripts/verify.py verify           # 完整 Quality Gate（CI 執行的就是這個）
+uv run python scripts/verify.py test             # 全部 pytest
+uv run python scripts/verify.py lint             # ruff check（只檢查）
+uv run python scripts/verify.py format-check     # ruff format --check（只檢查）
+uv run python scripts/verify.py validate-template  # 模板結構、skill / agent contract
 ```
+
+- 修正 lint / 格式：`uv run ruff check --fix . && uv run ruff format .`（會修改檔案，不在 verify 中執行）
+- 只跑 hooks 並列出已知限制（xfail）：`uv run pytest tests/hooks -rx`
 
 - 測試只在 tmp 目錄產生檔案；`tests/conftest.py` 會在 session 結束時比對 `core/`、`stacks/`、`src/` 等檔案的 SHA-256，測試改到 repo 就失敗
 - 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
-- CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
+- CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13，執行 `verify`）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
 - 規格與計畫：`docs/specs/`；待手動驗證項目：`docs/testing/manual-verification.md`
 
 ## 節省 token 的原則（維護模板時請遵守）

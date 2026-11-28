@@ -184,7 +184,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：CP1
 
 ### CP3. CI 與 README 改用 verify
-- [ ] 狀態
+- [x] 狀態（verify exit 0）
 - 修改內容：`ci.yml`、`tests/test_ci_config.py`、README「開發 Starter 本身」、`test_verify_script.py::test_readme_lists_tasks`
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：exit 0

@@ -99,3 +99,9 @@ def test_validate_template_scope():
     assert "tests/test_template_structure.py" in r.stdout
     assert "tests/test_skill_contracts.py" in r.stdout
     assert "tests/unit" not in r.stdout
+
+
+def test_readme_lists_tasks():
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    for task in ("verify", "test", "lint", "format-check", "validate-template"):
+        assert f"uv run python scripts/verify.py {task}" in readme, task
