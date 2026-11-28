@@ -176,7 +176,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：無
 
 ### CP2. `scripts/verify.py`
-- [ ] 狀態
+- [x] 狀態（實作前 7 failed → 實作後 7 passed；verify 4 PASS + NOT CONFIGURED，exit 0）
 - 修改內容：先寫 `tests/test_verify_script.py`（AC1–AC7）→ 實作 `scripts/verify.py`
 - 驗證：`uv run pytest tests/test_verify_script.py -v`；`uv run python scripts/verify.py verify; echo $?`
 - 預期結果：實作前全部 failed（檔案不存在）；實作後全部 passed；verify 輸出 4 行 PASS + `type-check: NOT CONFIGURED`，exit 0
