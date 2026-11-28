@@ -2,7 +2,7 @@
 
 - 狀態：已確認（2026-11-29，D1–D5 依建議）
 - 日期：2026-11-29
-- 來源：`Claude-Starter_Improvement_Spec.md`（以下稱「改進規格」）
+- 來源：`docs/requirements/improvement-spec.md`（以下稱「改進規格」）
 - 範圍：Phase 1 詳細規劃（可直接實作）；Phase 2–7 為 Task 層級 roadmap，進入該 Phase 前再各自展開成 spec
 
 ## 背景與目標
@@ -304,7 +304,7 @@ tests/
 - 依賴：D1 決策
 
 ### CP1. 測試基礎建設
-- [ ] 狀態
+- [x] 狀態（`uv run pytest` 2 passed；mutation guard 驗證會失敗）
 - 修改內容：`pyproject.toml`（dev group、pytest 設定、D3）、`.gitignore`、`tests/conftest.py`（`repo_untouched`、`fake_templates`、`run_hook`）、`tests/test_packaging.py`
 - 驗證：`uv sync --group dev && uv run pytest -q`
 - 預期結果：exit 0，`1 passed`；故意在測試中寫入 `core/` 一個檔案時 session 失敗（驗證後移除該暫時測試）

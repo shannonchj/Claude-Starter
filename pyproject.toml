@@ -7,8 +7,11 @@ name = "claude-starter"
 dynamic = ["version"]
 description = "Claude Code 協作開發模板：core + 技術棧組合後套用到專案"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
 
 [project.scripts]
 claude-starter = "claude_starter.cli:main"
@@ -23,3 +26,7 @@ packages = ["src/claude_starter"]
 [tool.hatch.build.targets.wheel.force-include]
 "core" = "claude_starter/templates/core"
 "stacks" = "claude_starter/templates/stacks"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
