@@ -23,6 +23,8 @@ REAL_FILES = [
     ".claude/agents/security-reviewer.md",
     "docs/agents/agent-task-contract.md",
     "docs/agents/delegation-guidelines.md",
+    "docs/integrations/mcp/overview.md",
+    "docs/integrations/mcp/examples/documentation.json",
 ]
 
 

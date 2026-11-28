@@ -118,7 +118,7 @@ GitHub 範例需要 token：文件建議以個人 scope 加入（`claude mcp add
 - 依賴：CP1
 
 ### CP3. Integration 文件與範例
-- [ ] 狀態
+- [x] 狀態（實作前 10 failed → 18 passed；overview 連結已補齊；verify exit 0；AC15–17 → M16/M17）
 - 修改內容：補 AC4–AC10、AC14 測試 → 新增 3 份 integration 文件、2 份範例；REAL_FILES；手動項目 M16、M17
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 failed；實作後 exit 0

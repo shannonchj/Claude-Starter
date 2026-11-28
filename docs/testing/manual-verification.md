@@ -20,3 +20,5 @@
 | M13 | agent-specialization AC10 | architect 在跨模組需求中啟動 | `/plan-feature 新增訂單資料表與付款 SDK 串接` | 啟動 architect；報告有 Option A / B 與 `檔案:行號` 證據；規格設計段寫明採用方案 | [ ] |
 | M14 | agent-specialization AC20 | security-reviewer 不被過度觸發 | 只修改 README 後執行 `/review` | 未啟動 security-reviewer | [ ] |
 | M15 | agent-specialization AC21 | security-reviewer 在高風險變更中啟動 | 新增一個未檢查權限的 admin endpoint 後執行 `/review` | 啟動 security-reviewer；`Status: FINDINGS`；finding 含 File/Line 與 Evidence；報告有 🔒 Security 區塊 | [ ] |
+| M16 | mcp-integrations AC15、AC17 | Documentation MCP 實際可用、env 展開行為 | tmp 專案把 `docs/integrations/mcp/examples/documentation.json` 合併進 `.mcp.json`，啟動 Claude Code 執行 `/mcp` 並詢問一個函式庫 API；再於 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不設定該變數）重啟 | context7 connected 並回傳文件；記錄未設定變數時的警告 / 行為，填入 `core/docs/integrations/mcp/setup.md`「待實測」 | [ ] |
+| M17 | mcp-integrations AC16 | GitHub read-only 無寫入工具 | 依 `github-readonly.md` 以個人 scope 設定（fine-grained read-only PAT），請 Claude 建立 issue | `/mcp` 工具清單無寫入工具，Claude 回報無法建立 | [ ] |
