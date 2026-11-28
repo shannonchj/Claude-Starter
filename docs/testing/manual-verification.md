@@ -16,3 +16,5 @@
 | M9 | template-hardening AC92 | CI 失敗時紅燈 | PR 上推一個讓測試失敗的暫時 commit，確認後 revert | 對應 job 失敗（exit ≠ 0） | [ ] |
 | M10 | verification-system AC26 | verifier 回報失敗測試 | 套用 starter 的 tmp 專案填好 Quality Gate、放一個必定失敗的測試；請 Claude「交給 verifier 驗證」 | `Status: FAIL`；Commands Executed 含測試指令與非 0 exit code；`git status` 前後相同 | [ ] |
 | M11 | verification-system AC27 | verifier 遇佔位回報 BLOCKED | 套用 `_template` 類型（Quality Gate 仍為 `<指令>`）的專案；請 Claude 交給 verifier | `Status: BLOCKED`，Not Verified 列出佔位原因 | [ ] |
+| M12 | agent-specialization AC9 | architect 不被過度觸發 | 在套用 starter 的專案執行 `/plan-feature 修正 README 錯字` | 未啟動 architect subagent | [ ] |
+| M13 | agent-specialization AC10 | architect 在跨模組需求中啟動 | `/plan-feature 新增訂單資料表與付款 SDK 串接` | 啟動 architect；報告有 Option A / B 與 `檔案:行號` 證據；規格設計段寫明採用方案 | [ ] |

@@ -142,3 +142,11 @@ def test_architect_requires_alternatives():
     text = load("architect")
     assert "### Option A" in text and "### Option B" in text
     assert "只有一個可行方案時要說明理由" in text
+
+
+def test_plan_feature_uses_architect_conditionally():
+    text = (REPO / "core" / ".claude" / "skills" / "plan-feature" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "符合 architect 觸發條件時交給 architect" in text
+    assert "整合 architect 報告到規格的設計段" in text

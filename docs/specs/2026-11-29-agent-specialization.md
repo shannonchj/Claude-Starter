@@ -126,7 +126,7 @@
 - 依賴：無
 
 ### CP2. `/plan-feature` 條件式呼叫 architect
-- [ ] 狀態
+- [x] 狀態（實作前 1 failed → passed；verify exit 0；AC9/10 → M12/M13）
 - 修改內容：`test_agents.py` 補 AC8 → 改 `plan-feature/SKILL.md`；手動項目 M12、M13
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 AC8 failed；實作後 exit 0

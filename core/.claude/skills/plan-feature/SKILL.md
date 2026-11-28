@@ -16,16 +16,17 @@ argument-hint: <功能需求描述>
    - 可重用的既有元件
    - 需要遵守的既有模式
    - 既有的測試方式與指令（測試框架、fixture、怎麼跑）
+   - 符合 architect 觸發條件時交給 architect subagent（跨模組、DB schema / migration、新第三方服務或 SDK、API contract 重大改動、重構、多方案 trade-off）；小型 bug、typo、單檔修改不要使用
 3. **撰寫規格**：依 `docs/specs/_template.md` 建立 `docs/specs/<YYYY-MM-DD>-<slug>.md`，填寫：
    - 目標與非目標
    - 驗收條件（遵守下方「驗收條件規範」）
-   - 設計（API、資料模型、流程）
+   - 設計（API、資料模型、流程；有 architect 報告時，整合 architect 報告到規格的設計段，寫明採用的方案與理由，Open Questions 列入「風險與待確認」）
    - 風險
 4. **實作計畫**：在規格最後把工作切成 checkpoints（遵守下方「Checkpoint 規範」）。
 5. **自我檢查**：送出前逐條對照下方「完成前檢查」，不符合就修正。
 6. **等待確認**：向使用者摘要規格重點（5 行內），等使用者確認或修改後才開始實作。
 
-若出現重大架構選擇（換套件、改資料模型、新增服務），另外在 `docs/decisions/` 依範本新增一份 ADR。
+若出現重大架構選擇（換套件、改資料模型、新增服務），或 architect 報告「ADR Needed: yes」，另外在 `docs/decisions/` 依範本新增一份 ADR。
 
 ## 驗收條件規範
 
