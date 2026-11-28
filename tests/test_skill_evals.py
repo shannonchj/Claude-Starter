@@ -20,8 +20,8 @@ SECTIONS = [
     "## Expected Output",
     "## Evaluation Checklist",
 ]
-# CP3 前只檢查已建立 scenario 的 skill；CP3 起要求全部 core skill
-REQUIRE_ALL_SKILLS = False
+# 每個 core skill 都必須有 scenario
+REQUIRE_ALL_SKILLS = True
 
 
 def ids(p):
@@ -140,3 +140,8 @@ def test_review_security_trigger_cases():
     texts = _texts("review")
     assert any("啟動 security-reviewer" in section(t, "## Required Behavior") for t in texts)
     assert any("啟動 security-reviewer" in section(t, "## Forbidden Behavior") for t in texts)
+
+
+def test_root_readme_mentions_evals():
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "docs/testing/skill-evals/" in readme

@@ -101,7 +101,7 @@ docs/testing/skill-evals/
 - 依賴：CP1
 
 ### CP3. progress scenarios、全涵蓋檢查與 README
-- [ ] 狀態
+- [x] 狀態（15 個 scenario，4 個 skill 全涵蓋；verify PASS；AC14 → M18）
 - 修改內容：progress 2 個 scenario；AC7 改為所有 core skill；root README（AC13）；M18 手動項目
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：exit 0

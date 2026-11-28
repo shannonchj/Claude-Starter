@@ -22,3 +22,4 @@
 | M15 | agent-specialization AC21 | security-reviewer 在高風險變更中啟動 | 新增一個未檢查權限的 admin endpoint 後執行 `/review` | 啟動 security-reviewer；`Status: FINDINGS`；finding 含 File/Line 與 Evidence；報告有 🔒 Security 區塊 | [ ] |
 | M16 | mcp-integrations AC15、AC17 | Documentation MCP 實際可用、env 展開行為 | tmp 專案把 `docs/integrations/mcp/examples/documentation.json` 合併進 `.mcp.json`，啟動 Claude Code 執行 `/mcp` 並詢問一個函式庫 API；再於 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不設定該變數）重啟 | context7 connected 並回傳文件；記錄未設定變數時的警告 / 行為，填入 `core/docs/integrations/mcp/setup.md`「待實測」 | [ ] |
 | M17 | mcp-integrations AC16 | GitHub read-only 無寫入工具 | 依 `github-readonly.md` 以個人 scope 設定（fine-grained read-only PAT），請 Claude 建立 issue | `/mcp` 工具清單無寫入工具，Claude 回報無法建立 | [ ] |
+| M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |

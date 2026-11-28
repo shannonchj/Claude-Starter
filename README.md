@@ -181,6 +181,7 @@ uv run python scripts/verify.py validate-template  # 模板結構、skill / agen
 - 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
 - CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13，執行 `verify`）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
 - 規格與計畫：`docs/specs/`；待手動驗證項目：`docs/testing/manual-verification.md`
+- 修改 `core/.claude/skills/` 或其依賴的 agent / 規則後，依 `docs/testing/skill-evals/` 的 scenario 重跑回歸評估（人工，每個 scenario 至少 2 次），結果寫進 `results/`
 
 ## 節省 token 的原則（維護模板時請遵守）
 
