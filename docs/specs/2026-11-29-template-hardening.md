@@ -1,6 +1,6 @@
 # Template Hardening（Phase 1 / P0）＋ 後續 Phase Roadmap
 
-- 狀態：草稿
+- 狀態：已確認（2026-11-29，D1–D5 依建議）
 - 日期：2026-11-29
 - 來源：`Claude-Starter_Improvement_Spec.md`（以下稱「改進規格」）
 - 範圍：Phase 1 詳細規劃（可直接實作）；Phase 2–7 為 Task 層級 roadmap，進入該 Phase 前再各自展開成 spec
@@ -34,6 +34,7 @@ Claude-Starter 是模板產生器（`src/claude_starter/cli.py`，291 行）＋�
 | 測試框架 | pytest，放 `[dependency-groups].dev`，以 `uv run pytest` 執行 |
 | `/ship` 授權 | 模式 B：`/ship` 為一次性授權，執行前列出範圍，超出範圍重新詢問 |
 | 缺陷處理 | 每個缺陷：先寫失敗測試 → 修正 → 測試轉綠；Hook 對 malformed input 改 fail-closed |
+| D1–D5 | 全部依下方「需要使用者決策」表的建議 |
 
 ## 官方文件查證結果（決定 Hook / Sandbox 設計的依據）
 
@@ -295,7 +296,7 @@ tests/
 每個 CP 完成後 `uv run pytest` 全綠、可單獨 commit。「先寫測試」的 CP：修正類 AC 先寫出會失敗的測試，記錄失敗輸出，再修正。
 
 ### CP0. 準備分支
-- [ ] 狀態
+- [x] 狀態（`edb5fb4`、`4f81c73`）
 - 修改內容：依 D1 建 `feat/template-hardening`；既有 `/plan-feature` 修改獨立 commit；本 spec 獨立 commit
 - 驗證：`git log --oneline -3`、`git status --short`
 - 預期結果：2 個新 commit，工作區僅剩 `.DS_Store`、`Claude-Starter_Improvement_Spec.md` 未追蹤（是否納入版本控制由你決定）
