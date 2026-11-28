@@ -1,6 +1,6 @@
 # Agent Specialization（Phase 3 / P2）
 
-- 狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄）
+- 狀態：完成（自動驗收全數通過；M12–M15 待手動）。原狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄）
 - 日期：2026-11-29
 - 來源：`docs/requirements/improvement-spec.md` §7、§8、§9
 - 前置：Phase 2（verifier、Quality Gate）已完成
@@ -37,46 +37,46 @@
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC1 | `core/.claude/agents/architect.md` → frontmatter `name: architect`，`tools` 恰為 `{Read, Grep, Glob}` | 自動：`tests/test_agents.py::test_architect_tools` | [ ] |
-| AC2 | 同檔 → 輸出格式含 `## Current Architecture`、`## Proposed Options`、`## Recommendation`、`## Impact`、`## ADR Needed`、`## Open Questions` | 自動：`test_agents.py::test_architect_output_contract` | [ ] |
-| AC3 | 同檔 → 觸發條件列出：多模組 / 多層、DB schema / migration、新第三方服務或 SDK、API contract 重大改動、重構既有架構、多種方案有顯著 trade-off（6 項） | 自動：`test_agents.py::test_architect_triggers` | [ ] |
-| AC4 | 同檔 → 列出不需啟動的情境：小型 bug、typo、單檔簡單修改 | 自動：`test_agents.py::test_architect_non_triggers` | [ ] |
-| AC5 | 同檔 → 寫明「每個關於現況的敘述都要附 `檔案:行號`，查不到的寫進 Open Questions，不可假設」 | 自動：`test_agents.py::test_architect_evidence_rule` | [ ] |
-| AC6 | 同檔 → 寫明「不可修改檔案」與「不自行決定，推薦方案由主對話與使用者確認」 | 自動：`test_agents.py::test_architect_restrictions` | [ ] |
-| AC7 | 同檔 → 適用情境下至少 2 個方案（Option A / Option B），只有一個可行方案時要說明理由 | 自動：`test_agents.py::test_architect_requires_alternatives` | [ ] |
-| AC8 | `/plan-feature` 探索步驟 → 含「符合 architect 觸發條件時交給 architect」與「整合 architect 報告到規格的設計段」 | 自動：`test_agents.py::test_plan_feature_uses_architect_conditionally` | [ ] |
-| AC9 | 真實 session：`/plan-feature 修正 README 錯字` → 不啟動 architect | 手動：需真實 session（M12） | [ ] |
-| AC10 | 真實 session：`/plan-feature 新增訂單資料表與付款 SDK 串接` → 啟動 architect，報告含至少 2 個 Option 與 `檔案:行號` 證據 | 手動：M13 | [ ] |
+| AC1 | `core/.claude/agents/architect.md` → frontmatter `name: architect`，`tools` 恰為 `{Read, Grep, Glob}` | 自動：`tests/test_agents.py::test_architect_tools` | [x] |
+| AC2 | 同檔 → 輸出格式含 `## Current Architecture`、`## Proposed Options`、`## Recommendation`、`## Impact`、`## ADR Needed`、`## Open Questions` | 自動：`test_agents.py::test_architect_output_contract` | [x] |
+| AC3 | 同檔 → 觸發條件列出：多模組 / 多層、DB schema / migration、新第三方服務或 SDK、API contract 重大改動、重構既有架構、多種方案有顯著 trade-off（6 項） | 自動：`test_agents.py::test_architect_triggers` | [x] |
+| AC4 | 同檔 → 列出不需啟動的情境：小型 bug、typo、單檔簡單修改 | 自動：`test_agents.py::test_architect_non_triggers` | [x] |
+| AC5 | 同檔 → 寫明「每個關於現況的敘述都要附 `檔案:行號`，查不到的寫進 Open Questions，不可假設」 | 自動：`test_agents.py::test_architect_evidence_rule` | [x] |
+| AC6 | 同檔 → 寫明「不可修改檔案」與「不自行決定，推薦方案由主對話與使用者確認」 | 自動：`test_agents.py::test_architect_restrictions` | [x] |
+| AC7 | 同檔 → 適用情境下至少 2 個方案（Option A / Option B），只有一個可行方案時要說明理由 | 自動：`test_agents.py::test_architect_requires_alternatives` | [x] |
+| AC8 | `/plan-feature` 探索步驟 → 含「符合 architect 觸發條件時交給 architect」與「整合 architect 報告到規格的設計段」 | 自動：`test_agents.py::test_plan_feature_uses_architect_conditionally` | [x] |
+| AC9 | 真實 session：`/plan-feature 修正 README 錯字` → 不啟動 architect | 手動：需真實 session（M12） | 待手動（M12） |
+| AC10 | 真實 session：`/plan-feature 新增訂單資料表與付款 SDK 串接` → 啟動 architect，報告含至少 2 個 Option 與 `檔案:行號` 證據 | 手動：M13 | 待手動（M13） |
 
 ### B. Security Reviewer
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC11 | `core/.claude/agents/security-reviewer.md` → `name: security-reviewer`，`tools` 不含 `Edit`、`Write`、`MultiEdit`、`NotebookEdit` | 自動：`test_agents.py::test_security_reviewer_tools` | [ ] |
-| AC12 | 同檔 → `Status: PASS / FINDINGS / BLOCKED / NOT APPLICABLE` | 自動：`test_agents.py::test_security_reviewer_statuses` | [ ] |
-| AC13 | 同檔 → 每個 finding 欄位含 `ID`、`Severity`、`Category`、`File/Line`、`Evidence`、`Impact`、`Recommendation` | 自動：`test_agents.py::test_security_finding_fields` | [ ] |
-| AC14 | 同檔 → Severity 只允許 `Critical / High / Medium / Low` | 自動：`test_agents.py::test_security_severity_scale` | [ ] |
-| AC15 | 同檔 → 寫明「沒有證據的推測不可列為 finding，改列 Residual Risks」 | 自動：`test_agents.py::test_security_no_speculation` | [ ] |
-| AC16 | 同檔 → 寫明「不可修改檔案」與「不可自行接受風險」 | 自動：`test_agents.py::test_security_restrictions` | [ ] |
-| AC17 | 同檔 → 觸發清單含 10 項（authn/authz、session/token/credential、user input、SQL/ORM/file upload、external API/webhook、secrets/env、migration/資料刪除、permission/admin、deployment/infrastructure、reviewer 判定） | 自動：`test_agents.py::test_security_triggers` | [ ] |
-| AC18 | 同檔 → 寫明與 code-reviewer 的分工：只審安全類別，不重複回報一般正確性與風格問題 | 自動：`test_agents.py::test_security_scope_vs_code_reviewer` | [ ] |
-| AC19 | `/review` → 含「diff 符合 security-reviewer 觸發條件時另交給 security-reviewer」，且結果合併時重複項只保留一筆 | 自動：`test_agents.py::test_review_uses_security_reviewer_conditionally` | [ ] |
-| AC20 | 真實 session：只改 README 的 diff → `/review` 未啟動 security-reviewer | 手動：M14 | [ ] |
-| AC21 | 真實 session：新增未驗證權限的 admin endpoint → `/review` 啟動 security-reviewer，回報 `Status: FINDINGS` 且 finding 含 `File/Line` 與 `Evidence` | 手動：M15 | [ ] |
+| AC11 | `core/.claude/agents/security-reviewer.md` → `name: security-reviewer`，`tools` 不含 `Edit`、`Write`、`MultiEdit`、`NotebookEdit` | 自動：`test_agents.py::test_security_reviewer_tools` | [x] |
+| AC12 | 同檔 → `Status: PASS / FINDINGS / BLOCKED / NOT APPLICABLE` | 自動：`test_agents.py::test_security_reviewer_statuses` | [x] |
+| AC13 | 同檔 → 每個 finding 欄位含 `ID`、`Severity`、`Category`、`File/Line`、`Evidence`、`Impact`、`Recommendation` | 自動：`test_agents.py::test_security_finding_fields` | [x] |
+| AC14 | 同檔 → Severity 只允許 `Critical / High / Medium / Low` | 自動：`test_agents.py::test_security_severity_scale` | [x] |
+| AC15 | 同檔 → 寫明「沒有證據的推測不可列為 finding，改列 Residual Risks」 | 自動：`test_agents.py::test_security_no_speculation` | [x] |
+| AC16 | 同檔 → 寫明「不可修改檔案」與「不可自行接受風險」 | 自動：`test_agents.py::test_security_restrictions` | [x] |
+| AC17 | 同檔 → 觸發清單含 10 項（authn/authz、session/token/credential、user input、SQL/ORM/file upload、external API/webhook、secrets/env、migration/資料刪除、permission/admin、deployment/infrastructure、reviewer 判定） | 自動：`test_agents.py::test_security_triggers` | [x] |
+| AC18 | 同檔 → 寫明與 code-reviewer 的分工：只審安全類別，不重複回報一般正確性與風格問題 | 自動：`test_agents.py::test_security_scope_vs_code_reviewer` | [x] |
+| AC19 | `/review` → 含「diff 符合 security-reviewer 觸發條件時另交給 security-reviewer」，且結果合併時重複項只保留一筆 | 自動：`test_agents.py::test_review_uses_security_reviewer_conditionally` | [x] |
+| AC20 | 真實 session：只改 README 的 diff → `/review` 未啟動 security-reviewer | 手動：M14 | 待手動（M14） |
+| AC21 | 真實 session：新增未驗證權限的 admin endpoint → `/review` 啟動 security-reviewer，回報 `Status: FINDINGS` 且 finding 含 `File/Line` 與 `Evidence` | 手動：M15 | 待手動（M15） |
 
 ### C. Task Contract 與 Delegation
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC22 | `core/docs/agents/agent-task-contract.md` → 定義 7 個欄位：Objective、Scope、Context / References、Constraints、Allowed Tools、Expected Output、Completion Criteria | 自動：`tests/test_agent_docs.py::test_task_contract_fields` | [ ] |
-| AC23 | 同檔 → 回報共通欄位含 Evidence、Files、Risks、Uncertainties | 自動：`test_agent_docs.py::test_report_common_fields` | [ ] |
-| AC24 | 同檔 → 有相容對照表，列出全部 6 個 agent（code-reviewer、researcher、test-writer、verifier、architect、security-reviewer）的現有輸出段落如何對應到共通欄位 | 自動：`test_agent_docs.py::test_compat_table_covers_all_agents`（比對 `core/.claude/agents/*.md` 檔名） | [ ] |
-| AC25 | `core/docs/agents/delegation-guidelines.md` → 含 8 條規則：可獨立且可整合才平行、不同時改同一檔案、唯讀研究 / 審查可平行、test-writer 與實作同檔時先分工或依序、主對話負責整合與決策、回報含證據、簡單任務不啟動多個 agent、平行成本可觀察 | 自動：`test_agent_docs.py::test_delegation_rules` | [ ] |
-| AC26 | 同檔 → 有「何時用哪個 agent」對照表，涵蓋 6 個 agent | 自動：`test_agent_docs.py::test_agent_selection_table` | [ ] |
-| AC27 | `core/docs/README.md` → 資料夾規則表有 `agents/`，文件導覽連結兩份文件且連結存在 | 自動：`test_agent_docs.py::test_indexed` ＋ 既有 `test_docs_index_links_resolve` | [ ] |
-| AC28 | `core/CLAUDE.base.md` → 「工作方式」含「委派 subagent 依 `docs/agents/`」一行，總行數 ≤ 100 | 自動：`test_agent_docs.py::test_claude_base_points_to_agent_docs` ＋ `test_template_structure.py::test_claude_base` | [ ] |
-| AC29 | 套用 python-fastapi → 產生專案含 `.claude/agents/architect.md`、`.claude/agents/security-reviewer.md`、`docs/agents/agent-task-contract.md` | 自動：`tests/integration/test_cli.py::test_apply_default_stack_real_templates` | [ ] |
-| AC30 | 所有 `core/.claude/agents/*.md` → frontmatter 有 `name`（等於檔名）、`description`、`tools` | 自動：`test_agents.py::test_all_agents_frontmatter` | [ ] |
+| AC22 | `core/docs/agents/agent-task-contract.md` → 定義 7 個欄位：Objective、Scope、Context / References、Constraints、Allowed Tools、Expected Output、Completion Criteria | 自動：`tests/test_agent_docs.py::test_task_contract_fields` | [x] |
+| AC23 | 同檔 → 回報共通欄位含 Evidence、Files、Risks、Uncertainties | 自動：`test_agent_docs.py::test_report_common_fields` | [x] |
+| AC24 | 同檔 → 有相容對照表，列出全部 6 個 agent（code-reviewer、researcher、test-writer、verifier、architect、security-reviewer）的現有輸出段落如何對應到共通欄位 | 自動：`test_agent_docs.py::test_compat_table_covers_all_agents`（比對 `core/.claude/agents/*.md` 檔名） | [x] |
+| AC25 | `core/docs/agents/delegation-guidelines.md` → 含 8 條規則：可獨立且可整合才平行、不同時改同一檔案、唯讀研究 / 審查可平行、test-writer 與實作同檔時先分工或依序、主對話負責整合與決策、回報含證據、簡單任務不啟動多個 agent、平行成本可觀察 | 自動：`test_agent_docs.py::test_delegation_rules` | [x] |
+| AC26 | 同檔 → 有「何時用哪個 agent」對照表，涵蓋 6 個 agent | 自動：`test_agent_docs.py::test_agent_selection_table` | [x] |
+| AC27 | `core/docs/README.md` → 資料夾規則表有 `agents/`，文件導覽連結兩份文件且連結存在 | 自動：`test_agent_docs.py::test_indexed` ＋ 既有 `test_docs_index_links_resolve` | [x] |
+| AC28 | `core/CLAUDE.base.md` → 「工作方式」含「委派 subagent 依 `docs/agents/`」一行，總行數 ≤ 100 | 自動：`test_agent_docs.py::test_claude_base_points_to_agent_docs` ＋ `test_template_structure.py::test_claude_base` | [x] |
+| AC29 | 套用 python-fastapi → 產生專案含 `.claude/agents/architect.md`、`.claude/agents/security-reviewer.md`、`docs/agents/agent-task-contract.md` | 自動：`tests/integration/test_cli.py::test_apply_default_stack_real_templates` | [x] |
+| AC30 | 所有 `core/.claude/agents/*.md` → frontmatter 有 `name`（等於檔名）、`description`、`tools` | 自動：`test_agents.py::test_all_agents_frontmatter` | [x] |
 
 ## 設計
 
@@ -166,7 +166,7 @@
 - 依賴：CP5
 
 ### CP7. 整體驗收
-- [ ] 狀態
+- [x] 狀態（verify 4 PASS；smoke exit 0，6 個 agent 與 docs/agents/ 存在）
 - 驗證：`uv run python scripts/verify.py verify`；`claude-starter --target $(mktemp -d)` smoke，確認 6 個 agent 與 `docs/agents/` 存在
 - 預期結果：verify 4 PASS、exit 0；smoke exit 0
 - 對應驗收條件：全部
