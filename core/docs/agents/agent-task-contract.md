@@ -39,3 +39,5 @@
 | verifier | Commands Executed、Acceptance Criteria 的 evidence | Failures 的 affected files | Risks | Not Verified |
 | architect | Current Architecture 的 `檔案:行號` | Impact 的 files/modules | 各 Option 的 risks | Open Questions |
 | security-reviewer | Findings 的 Evidence、File/Line | Areas Reviewed | Findings、Residual Risks | Areas Not Reviewed |
+
+委派規則（何時平行、用哪個 agent）見 [delegation-guidelines.md](delegation-guidelines.md)。

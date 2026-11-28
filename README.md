@@ -33,8 +33,10 @@ claude-starter/
 │   │   │   ├── ship/SKILL.md             # /ship 檢查 → commit → push → PR
 │   │   │   └── progress/SKILL.md         # /progress 更新進度檔（跨 session 記憶）
 │   │   └── agents/
+│   │       ├── architect.md              # 唯讀架構調查與方案比較（條件式）
 │   │       ├── code-reviewer.md          # 唯讀審查
 │   │       ├── researcher.md             # 唯讀搜尋，只回報結論
+│   │       ├── security-reviewer.md      # 唯讀安全審查（高風險變更才啟動）
 │   │       ├── test-writer.md            # 撰寫測試
 │   │       └── verifier.md               # 唯讀執行 Quality Gate，回報 PASS/FAIL/BLOCKED/NOT RUN
 │   └── docs/

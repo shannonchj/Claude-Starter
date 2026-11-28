@@ -17,6 +17,7 @@
 | `guides/` | 開發規範、流程、回報格式、執行指令 | 主題名 |
 | `testing/` | 測試計畫、品質指標、報告範本、測試結果紀錄 | 主題名 |
 | `security/` | 安全模型、permission 與 sandbox 政策 | 主題名 |
+| `agents/` | subagent 委派格式與分工規則 | 主題名 |
 
 判斷原則：
 - 「別人給的需求」放 `requirements/`；「我們決定怎麼做」放 `specs/`（功能）或 `decisions/`（架構取捨）
@@ -33,4 +34,6 @@
 | [security/security-model.md](security/security-model.md) | 安全控制分層與預設政策 |
 | [security/permission-policy.md](security/permission-policy.md) | permission 規則語意、預設規則、外部操作授權 |
 | [security/sandbox-policy.md](security/sandbox-policy.md) | sandbox 涵蓋範圍、平台相容性、可選設定 |
+| [agents/agent-task-contract.md](agents/agent-task-contract.md) | 委派 subagent 的輸入欄位與回報共通欄位 |
+| [agents/delegation-guidelines.md](agents/delegation-guidelines.md) | 平行分工規則、何時用哪個 agent |
 | [progress.md](progress.md) | 目前進度（由 `/progress` 維護） |

@@ -158,7 +158,7 @@
 - 依賴：CP4
 
 ### CP6. Delegation guidelines 與索引
-- [ ] 狀態
+- [x] 狀態（實作前 4 failed → 7 passed；CLAUDE.base 59 行；verify exit 0）
 - 修改內容：`test_agent_docs.py`（AC25–AC28）→ 新增 `delegation-guidelines.md`、更新 `core/docs/README.md`、`CLAUDE.base.md`、README 目錄樹；重新產生 golden；REAL_FILES 加入 docs
 - 驗證：`uv run python scripts/verify.py verify`；`wc -l core/CLAUDE.base.md`
 - 預期結果：exit 0；≤ 100 行

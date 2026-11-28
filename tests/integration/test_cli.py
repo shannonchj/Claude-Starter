@@ -21,6 +21,8 @@ REAL_FILES = [
     ".claude/agents/verifier.md",
     ".claude/agents/architect.md",
     ".claude/agents/security-reviewer.md",
+    "docs/agents/agent-task-contract.md",
+    "docs/agents/delegation-guidelines.md",
 ]
 
 
