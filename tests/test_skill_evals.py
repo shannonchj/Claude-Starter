@@ -3,7 +3,6 @@
 import re
 
 import pytest
-
 from conftest import REPO
 
 EVALS = REPO / "docs" / "testing" / "skill-evals"
