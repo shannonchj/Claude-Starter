@@ -368,7 +368,7 @@ tests/
 - 依賴：CP1
 
 ### CP9. block_dangerous_bash 測試＋fail-closed
-- [ ] 狀態
+- [x] 狀態（修正前 5 malformed failed → 修正後 28 passed + 5 xfailed）
 - 修改內容：`tests/hooks/test_block_dangerous_bash.py` → 確認 AC60 失敗 → 修 hook：JSON 解析失敗、非 dict、`tool_input` 非 dict → exit 2
 - 驗證：`uv run pytest tests/hooks/test_block_dangerous_bash.py -v -rx`
 - 預期結果：修正前 malformed 3 case failed；修正後全部 passed，`-rx` 列出 5 個 xfail（已知繞過）

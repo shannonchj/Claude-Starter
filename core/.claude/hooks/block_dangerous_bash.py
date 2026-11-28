@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Bash)：攔截危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。"""
+"""PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
+
+這是 heuristic guard，不是 sandbox：regex 無法完整解析 shell，已知繞過方式見同目錄 README.md。
+輸入無法解析時 fail-closed（exit 2）；注意其他非 0 exit code 在 Claude Code 中會被當成放行。
+"""
 
 import json
 import re
@@ -23,12 +27,25 @@ RULES = [
 ]
 
 
+def fail_closed(detail):
+    print(
+        f"已阻擋：無法解析 hook 輸入（{detail}）。若 Claude Code 更新了 hook 格式，"
+        "請更新 claude-starter，或暫時用 /hooks 停用此 hook",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+
 def main():
     try:
         data = json.load(sys.stdin)
-    except json.JSONDecodeError:
-        sys.exit(0)
-    command = data.get("tool_input", {}).get("command", "")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        fail_closed("不是 JSON")
+    if not isinstance(data, dict) or not isinstance(data.get("tool_input"), dict):
+        fail_closed("缺少 tool_input")
+    command = data["tool_input"].get("command", "")
+    if not isinstance(command, str):
+        fail_closed("command 不是字串")
     for pattern, reason in RULES:
         if re.search(pattern, command, re.IGNORECASE):
             print(f"已阻擋：{reason}\n指令：{command}", file=sys.stderr)
