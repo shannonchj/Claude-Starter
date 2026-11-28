@@ -28,7 +28,7 @@ claude-starter/
 │   │   │   ├── block_dangerous_bash.py   # 擋 rm -rf、push main、force push…
 │   │   │   └── protect_files.py          # 擋讀寫 .env / 金鑰（.env.example 可讀寫）、擋手改 lockfile
 │   │   ├── skills/
-│   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 規格 → 計畫
+│   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
 │   │   │   ├── review/SKILL.md           # /review 交給 code-reviewer 審查 diff
 │   │   │   ├── ship/SKILL.md             # /ship 檢查 → commit → push → PR
 │   │   │   └── progress/SKILL.md         # /progress 更新進度檔（跨 session 記憶）
@@ -135,7 +135,7 @@ python3 init.py <stack> ../my-project [--force]
 | 階段 | 做法 |
 |---|---|
 | 規劃 | `/plan-feature <需求描述>` → 產出 `docs/specs/<slug>.md` → 你確認 |
-| 實作 | 依計畫逐步實作；大改動先開 Plan mode（Shift+Tab） |
+| 實作 | 依 checkpoint 逐步實作，每個 checkpoint 跑完驗證、符合預期結果才進下一步；大改動先開 Plan mode（Shift+Tab） |
 | 測試 | 請 test-writer agent 補測試，或在計畫中採 TDD |
 | 審查 | `/review` |
 | 交付 | `/ship` |
