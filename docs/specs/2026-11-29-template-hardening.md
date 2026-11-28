@@ -1,6 +1,6 @@
 # Template Hardening（Phase 1 / P0）＋ 後續 Phase Roadmap
 
-- 狀態：已確認（2026-11-29，D1–D5 依建議）
+- 狀態：完成（自動驗收全數通過；手動項目見 `docs/testing/manual-verification.md` M1–M9）
 - 日期：2026-11-29
 - 來源：`docs/requirements/improvement-spec.md`（以下稱「改進規格」）
 - 範圍：Phase 1 詳細規劃（可直接實作）；Phase 2–7 為 Task 層級 roadmap，進入該 Phase 前再各自展開成 spec
@@ -55,133 +55,133 @@ Claude-Starter 是模板產生器（`src/claude_starter/cli.py`，291 行）＋�
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC1 | 乾淨 clone → `uv sync --group dev && uv run pytest` → exit code 0，輸出含 `passed` 且 0 failed / 0 error | 手動：在 repo root 執行指令（驗證「單一命令」本身） | [ ] |
-| AC2 | 完整跑一次測試套件 → 比對前後 `core/`、`stacks/`、`src/` 所有檔案的 SHA-256 → 完全相同 | 自動：`tests/conftest.py` session-scoped autouse fixture `repo_untouched`，不同則 session 失敗 | [ ] |
-| AC3 | 讀 `pyproject.toml` → 檢查 `project.dependencies` → 值為 `[]`，pytest 只出現在 `dependency-groups.dev` | 自動：`tests/test_packaging.py::test_pytest_not_runtime_dependency` | [ ] |
+| AC1 | 乾淨 clone → `uv sync --group dev && uv run pytest` → exit code 0，輸出含 `passed` 且 0 failed / 0 error | 手動：在 repo root 執行指令（驗證「單一命令」本身） | 待手動（M1） |
+| AC2 | 完整跑一次測試套件 → 比對前後 `core/`、`stacks/`、`src/` 所有檔案的 SHA-256 → 完全相同 | 自動：`tests/conftest.py` session-scoped autouse fixture `repo_untouched`，不同則 session 失敗 | [x] |
+| AC3 | 讀 `pyproject.toml` → 檢查 `project.dependencies` → 值為 `[]`，pytest 只出現在 `dependency-groups.dev` | 自動：`tests/test_packaging.py::test_pytest_not_runtime_dependency` | [x] |
 
 ### B. Generator 單元測試與修正
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC4 | src 有 `a/b.txt` → `copy_tree(src, dst, force=False)` → `dst/a/b.txt` 內容相同，回傳 copied=`["a/b.txt"]` | 自動：`tests/unit/test_copy_tree.py::test_copies_with_relative_path` | [ ] |
-| AC5 | dst 已有同名檔 → `force=False` → 檔案內容不變，skipped 含該路徑 | 自動：`test_copy_tree.py::test_existing_skipped_without_force` | [ ] |
-| AC6 | dst 已有同名檔 → `force=True` → 內容被覆蓋，copied 含該路徑 | 自動：`test_copy_tree.py::test_existing_overwritten_with_force` | [ ] |
-| AC7 | src 含 `.gitkeep`、`__pycache__/x.pyc`、`y.pyc`、skip 指定檔 → copy → dst 中這 4 個都不存在 | 自動：`test_copy_tree.py::test_excluded_files`（parametrize 4 case） | [ ] |
-| AC8 | src 為空目錄 → copy → 回傳 `([], [])`，不丟例外 | 自動：`test_copy_tree.py::test_empty_source` | [ ] |
-| AC9 | target 已存在且 `force=False` → `write_if_allowed` → 檔案不變，stdout 含 `略過（已存在）` | 自動：`tests/unit/test_write_if_allowed.py::test_skip_existing` | [ ] |
-| AC10 | target 不存在、父目錄不存在 → `write_if_allowed` → 父目錄被建立，檔案內容正確 | 自動：`test_write_if_allowed.py::test_creates_parents` | [ ] |
-| AC11 | base `allow=[A,B]`、extra `allow=[B,C]` → `merge_settings` → `allow == [A,B,C]` | 自動：`tests/unit/test_merge_settings.py::test_permission_lists_dedup` | [ ] |
-| AC12 | extra 的 permission 值非 list（如 `defaultMode: "plan"`）→ merge → 結果為 extra 值 | 自動：`test_merge_settings.py::test_permission_scalar_overrides` | [ ] |
-| AC13 | base 有 PreToolUse 2 筆、extra 有 PostToolUse 1 筆 → merge → PreToolUse 仍 2 筆、PostToolUse 1 筆 | 自動：`test_merge_settings.py::test_hooks_events_merged` | [ ] |
-| AC14 | extra 的 hook entry 與 base 某筆完全相同 → merge → 該 event 筆數不增加（**修正**：目前會重複） | 自動：`test_merge_settings.py::test_identical_hook_entry_not_duplicated` | [ ] |
-| AC15 | extra 含 `_comment` → merge → 結果無 `_comment` key | 自動：`test_merge_settings.py::test_underscore_keys_dropped` | [ ] |
-| AC16 | merge 後 → 比對 base、extra 原物件 → 兩者都未被修改 | 自動：`test_merge_settings.py::test_inputs_not_mutated` | [ ] |
-| AC17 | stack 有與 base 同名 `## 環境與指令` → `merge_claude_md` → base 該段內容被 stack 內容取代，其他段落不變 | 自動：`tests/unit/test_merge_claude_md.py::test_same_heading_replaced` | [ ] |
-| AC18 | stack 有 base 沒有的 `## 技術棧規則` → merge → 該段出現在原 MARKER 位置，輸出不含 `<!-- @@STACK@@ -->` | 自動：`test_merge_claude_md.py::test_new_section_at_marker` | [ ] |
-| AC19 | base 無 MARKER、stack 有新段落 → merge → 新段落附加在檔尾 | 自動：`test_merge_claude_md.py::test_no_marker_appends` | [ ] |
-| AC20 | stack 為空字串 → merge → 輸出 == base 去掉 MARKER 行後正規化的結果 | 自動：`test_merge_claude_md.py::test_empty_stack` | [ ] |
-| AC21 | stack 段落內有 ```` ``` ```` fence，fence 內有 `## not-heading` → split / merge → 該行留在段落內容中，不成為新段落（**修正**） | 自動：`test_merge_claude_md.py::test_heading_inside_fence_ignored` | [ ] |
-| AC22 | base 有 2 個 MARKER → merge → extra 插入第一個位置，輸出不含任何 MARKER（**修正**：目前殘留第二個） | 自動：`test_merge_claude_md.py::test_multiple_markers` | [ ] |
-| AC23 | base 有兩個相同 `## X` 標題 → merge stack `## X` → 只取代第一個（固定現行行為並寫入 docstring） | 自動：`test_merge_claude_md.py::test_duplicate_base_heading_first_only` | [ ] |
-| AC24 | 任意輸入 → merge → 輸出以單一 `\n` 結尾，且不含連續 3 個以上 `\n` | 自動：`test_merge_claude_md.py::test_trailing_newline_and_no_blank_runs` | [ ] |
-| AC25 | `## ` 開頭之前的前言、`### ` 三級標題 → split_sections → 前言丟棄、`###` 視為內容 | 自動：`tests/unit/test_split_sections.py`（2 case） | [ ] |
-| AC26 | scope 檔含 `# 註解`、空行、`app/**` → `inject_review_scope` → block 內容只有 `app/**` | 自動：`tests/unit/test_inject_review_scope.py::test_comments_and_blanks_removed` | [ ] |
-| AC27 | scope 檔不存在／只有註解 → inject → 回傳原文（逐字相同） | 自動：`test_inject_review_scope.py::test_missing_or_empty_scope`（2 case） | [ ] |
-| AC28 | REVIEW.md 沒有 review-scope block → inject → 回傳原文 | 自動：`test_inject_review_scope.py::test_no_block` | [ ] |
-| AC29 | REVIEW.md 有 2 個 block → inject → 只取代第一個，第二個逐字保留（固定行為並寫入 docstring） | 自動：`test_inject_review_scope.py::test_only_first_block` | [ ] |
-| AC30 | target 無 `.gitignore`、core+stack 各有規則 → `merge_gitignore` → 產生檔案含兩者所有規則與其註解 | 自動：`tests/unit/test_merge_gitignore.py::test_creates_from_sources` | [ ] |
-| AC31 | target 已有 `.env` → merge → `.env` 只出現 1 次 | 自動：`test_merge_gitignore.py::test_existing_rule_not_duplicated` | [ ] |
-| AC32 | 連續執行 merge 兩次 → 第二次後檔案 bytes 與第一次後完全相同，stdout 無「更新」 | 自動：`test_merge_gitignore.py::test_idempotent` | [ ] |
-| AC33 | 來源段落 `# 機密\n.env\n.env.*`，target 已有 `.env` → merge → 新增的 `.env.*` 前仍帶 `# 機密`，且該註解只出現 1 次 | 自動：`test_merge_gitignore.py::test_comment_kept_when_first_rule_exists` | [ ] |
-| AC34 | 來源 `# A\nruleA\n# B\nruleB`（ruleA 已存在）→ merge → 只新增 `# B\nruleB`，`# A` 不被接到 ruleB 前（**已確認缺陷並修正**；同段落無新註解時段落註解仍跟隨，見 `test_paragraph_comment_follows_first_new_rule`） | 自動：`test_merge_gitignore.py::test_stale_comment_not_attached` | [ ] |
-| AC35 | 來源檔不存在 → merge → 不丟例外、target 不被建立 | 自動：`test_merge_gitignore.py::test_missing_source` | [ ] |
+| AC4 | src 有 `a/b.txt` → `copy_tree(src, dst, force=False)` → `dst/a/b.txt` 內容相同，回傳 copied=`["a/b.txt"]` | 自動：`tests/unit/test_copy_tree.py::test_copies_with_relative_path` | [x] |
+| AC5 | dst 已有同名檔 → `force=False` → 檔案內容不變，skipped 含該路徑 | 自動：`test_copy_tree.py::test_existing_skipped_without_force` | [x] |
+| AC6 | dst 已有同名檔 → `force=True` → 內容被覆蓋，copied 含該路徑 | 自動：`test_copy_tree.py::test_existing_overwritten_with_force` | [x] |
+| AC7 | src 含 `.gitkeep`、`__pycache__/x.pyc`、`y.pyc`、skip 指定檔 → copy → dst 中這 4 個都不存在 | 自動：`test_copy_tree.py::test_excluded_files`（parametrize 4 case） | [x] |
+| AC8 | src 為空目錄 → copy → 回傳 `([], [])`，不丟例外 | 自動：`test_copy_tree.py::test_empty_source` | [x] |
+| AC9 | target 已存在且 `force=False` → `write_if_allowed` → 檔案不變，stdout 含 `略過（已存在）` | 自動：`tests/unit/test_write_if_allowed.py::test_skip_existing` | [x] |
+| AC10 | target 不存在、父目錄不存在 → `write_if_allowed` → 父目錄被建立，檔案內容正確 | 自動：`test_write_if_allowed.py::test_creates_parents` | [x] |
+| AC11 | base `allow=[A,B]`、extra `allow=[B,C]` → `merge_settings` → `allow == [A,B,C]` | 自動：`tests/unit/test_merge_settings.py::test_permission_lists_dedup` | [x] |
+| AC12 | extra 的 permission 值非 list（如 `defaultMode: "plan"`）→ merge → 結果為 extra 值 | 自動：`test_merge_settings.py::test_permission_scalar_overrides` | [x] |
+| AC13 | base 有 PreToolUse 2 筆、extra 有 PostToolUse 1 筆 → merge → PreToolUse 仍 2 筆、PostToolUse 1 筆 | 自動：`test_merge_settings.py::test_hooks_events_merged` | [x] |
+| AC14 | extra 的 hook entry 與 base 某筆完全相同 → merge → 該 event 筆數不增加（**修正**：目前會重複） | 自動：`test_merge_settings.py::test_identical_hook_entry_not_duplicated` | [x] |
+| AC15 | extra 含 `_comment` → merge → 結果無 `_comment` key | 自動：`test_merge_settings.py::test_underscore_keys_dropped` | [x] |
+| AC16 | merge 後 → 比對 base、extra 原物件 → 兩者都未被修改 | 自動：`test_merge_settings.py::test_inputs_not_mutated` | [x] |
+| AC17 | stack 有與 base 同名 `## 環境與指令` → `merge_claude_md` → base 該段內容被 stack 內容取代，其他段落不變 | 自動：`tests/unit/test_merge_claude_md.py::test_same_heading_replaced` | [x] |
+| AC18 | stack 有 base 沒有的 `## 技術棧規則` → merge → 該段出現在原 MARKER 位置，輸出不含 `<!-- @@STACK@@ -->` | 自動：`test_merge_claude_md.py::test_new_section_at_marker` | [x] |
+| AC19 | base 無 MARKER、stack 有新段落 → merge → 新段落附加在檔尾 | 自動：`test_merge_claude_md.py::test_no_marker_appends` | [x] |
+| AC20 | stack 為空字串 → merge → 輸出 == base 去掉 MARKER 行後正規化的結果 | 自動：`test_merge_claude_md.py::test_empty_stack` | [x] |
+| AC21 | stack 段落內有 ```` ``` ```` fence，fence 內有 `## not-heading` → split / merge → 該行留在段落內容中，不成為新段落（**修正**） | 自動：`test_merge_claude_md.py::test_heading_inside_fence_ignored` | [x] |
+| AC22 | base 有 2 個 MARKER → merge → extra 插入第一個位置，輸出不含任何 MARKER（**修正**：目前殘留第二個） | 自動：`test_merge_claude_md.py::test_multiple_markers` | [x] |
+| AC23 | base 有兩個相同 `## X` 標題 → merge stack `## X` → 只取代第一個（固定現行行為並寫入 docstring） | 自動：`test_merge_claude_md.py::test_duplicate_base_heading_first_only` | [x] |
+| AC24 | 任意輸入 → merge → 輸出以單一 `\n` 結尾，且不含連續 3 個以上 `\n` | 自動：`test_merge_claude_md.py::test_trailing_newline_and_no_blank_runs` | [x] |
+| AC25 | `## ` 開頭之前的前言、`### ` 三級標題 → split_sections → 前言丟棄、`###` 視為內容 | 自動：`tests/unit/test_split_sections.py`（2 case） | [x] |
+| AC26 | scope 檔含 `# 註解`、空行、`app/**` → `inject_review_scope` → block 內容只有 `app/**` | 自動：`tests/unit/test_inject_review_scope.py::test_comments_and_blanks_removed` | [x] |
+| AC27 | scope 檔不存在／只有註解 → inject → 回傳原文（逐字相同） | 自動：`test_inject_review_scope.py::test_missing_or_empty_scope`（2 case） | [x] |
+| AC28 | REVIEW.md 沒有 review-scope block → inject → 回傳原文 | 自動：`test_inject_review_scope.py::test_no_block` | [x] |
+| AC29 | REVIEW.md 有 2 個 block → inject → 只取代第一個，第二個逐字保留（固定行為並寫入 docstring） | 自動：`test_inject_review_scope.py::test_only_first_block` | [x] |
+| AC30 | target 無 `.gitignore`、core+stack 各有規則 → `merge_gitignore` → 產生檔案含兩者所有規則與其註解 | 自動：`tests/unit/test_merge_gitignore.py::test_creates_from_sources` | [x] |
+| AC31 | target 已有 `.env` → merge → `.env` 只出現 1 次 | 自動：`test_merge_gitignore.py::test_existing_rule_not_duplicated` | [x] |
+| AC32 | 連續執行 merge 兩次 → 第二次後檔案 bytes 與第一次後完全相同，stdout 無「更新」 | 自動：`test_merge_gitignore.py::test_idempotent` | [x] |
+| AC33 | 來源段落 `# 機密\n.env\n.env.*`，target 已有 `.env` → merge → 新增的 `.env.*` 前仍帶 `# 機密`，且該註解只出現 1 次 | 自動：`test_merge_gitignore.py::test_comment_kept_when_first_rule_exists` | [x] |
+| AC34 | 來源 `# A\nruleA\n# B\nruleB`（ruleA 已存在）→ merge → 只新增 `# B\nruleB`，`# A` 不被接到 ruleB 前（**已確認缺陷並修正**；同段落無新註解時段落註解仍跟隨，見 `test_paragraph_comment_follows_first_new_rule`） | 自動：`test_merge_gitignore.py::test_stale_comment_not_attached` | [x] |
+| AC35 | 來源檔不存在 → merge → 不丟例外、target 不被建立 | 自動：`test_merge_gitignore.py::test_missing_source` | [x] |
 
 ### C. CLI 整合測試
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC36 | `main(["--list"])` → exit 0，stdout 含 `python-fastapi（預設）`，不含 `_template` | 自動：`tests/integration/test_cli.py::test_list` | [ ] |
-| AC37 | 空 tmp target → `main(["--target", t])`（預設 stack）→ exit 0，存在 `CLAUDE.md`、`REVIEW.md`、`.claude/settings.json`、`.claude/hooks/{block_dangerous_bash,protect_files,ruff_format}.py`、`.claude/skills/{plan-feature,progress,review,ship}/SKILL.md`、`.gitignore` | 自動：`test_cli.py::test_apply_default_stack_real_templates` | [ ] |
-| AC38 | 同上 → 產生的 `settings.json` 可被 `json.loads`，PreToolUse 2 筆、PostToolUse 1 筆，所有 hook command 指向的 `.py` 檔存在於 target | 自動：`test_cli.py::test_generated_settings_valid` | [ ] |
-| AC39 | 同上 → `CLAUDE.md` 不含 MARKER、含 `## 技術棧規則`；`REVIEW.md` 的 review-scope block 內容 == stack scope 規則 | 自動：`test_cli.py::test_generated_markdown` | [ ] |
-| AC40 | fixture stack（tmp 模板根目錄）→ `--stack demo` → 產生 demo stack 的 hooks/skills/agents | 自動：`test_cli.py::test_apply_custom_stack`（monkeypatch `CORE`/`STACKS`） | [ ] |
-| AC41 | `--stack nope` → exit 1，stdout 含 `找不到技術棧：nope` 與 `python-fastapi`，target 未被建立 | 自動：`test_cli.py::test_invalid_stack`（固定現行行為：stack 檢查在建立 target 之前） | [ ] |
-| AC42 | `--stack _template` → exit 1 | 自動：`test_cli.py::test_underscore_stack_rejected` | [ ] |
-| AC43 | target 路徑不存在（多層）→ apply → 目錄被建立且 exit 0 | 自動：`test_cli.py::test_target_created` | [ ] |
-| AC44 | target 是一個既有**檔案** → apply → exit 1，stdout/stderr 含 `不是資料夾`，無 traceback（**修正**） | 自動：`test_cli.py::test_target_is_file` | [ ] |
-| AC45 | target 已有自訂 `CLAUDE.md`、`.claude/settings.json` → 不帶 `--force` apply → 兩檔 bytes 不變，stdout 各含 `略過（已存在）` | 自動：`test_cli.py::test_no_overwrite_by_default` | [ ] |
-| AC46 | 同上帶 `--force` → 兩檔被模板內容取代 | 自動：`test_cli.py::test_force_overwrites` | [ ] |
-| AC47 | `--force` 時 target `.gitignore` 有自訂規則 → apply → 自訂規則仍存在（`.gitignore` 永遠是合併，不覆蓋） | 自動：`test_cli.py::test_force_keeps_custom_gitignore` | [ ] |
-| AC48 | 同一 target 連續 apply 兩次（無 force）→ 第二次後所有檔案 bytes 與第一次相同 | 自動：`test_cli.py::test_reapply_idempotent` | [ ] |
-| AC49 | monkeypatch `PYTHON_CMD="python"` → apply → settings 中每個 hook command 以 `python -X utf8` 開頭、不含 `python3 ` | 自動：`test_cli.py::test_windows_python_cmd` | [ ] |
-| AC50 | POSIX 上 apply → `.claude/hooks/*.py` 皆有 owner 執行權限 | 自動：`test_cli.py::test_hooks_executable`（Windows skip） | [ ] |
-| AC51 | `python init.py <target>` 與 `python init.py python-fastapi <target>` → exit 0，產生與 AC37 相同檔案集合 | 自動：`tests/integration/test_init_compat.py`（subprocess） | [ ] |
+| AC36 | `main(["--list"])` → exit 0，stdout 含 `python-fastapi（預設）`，不含 `_template` | 自動：`tests/integration/test_cli.py::test_list` | [x] |
+| AC37 | 空 tmp target → `main(["--target", t])`（預設 stack）→ exit 0，存在 `CLAUDE.md`、`REVIEW.md`、`.claude/settings.json`、`.claude/hooks/{block_dangerous_bash,protect_files,ruff_format}.py`、`.claude/skills/{plan-feature,progress,review,ship}/SKILL.md`、`.gitignore` | 自動：`test_cli.py::test_apply_default_stack_real_templates` | [x] |
+| AC38 | 同上 → 產生的 `settings.json` 可被 `json.loads`，PreToolUse 2 筆、PostToolUse 1 筆，所有 hook command 指向的 `.py` 檔存在於 target | 自動：`test_cli.py::test_generated_settings_valid` | [x] |
+| AC39 | 同上 → `CLAUDE.md` 不含 MARKER、含 `## 技術棧規則`；`REVIEW.md` 的 review-scope block 內容 == stack scope 規則 | 自動：`test_cli.py::test_generated_markdown` | [x] |
+| AC40 | fixture stack（tmp 模板根目錄）→ `--stack demo` → 產生 demo stack 的 hooks/skills/agents | 自動：`test_cli.py::test_apply_custom_stack`（monkeypatch `CORE`/`STACKS`） | [x] |
+| AC41 | `--stack nope` → exit 1，stdout 含 `找不到技術棧：nope` 與 `python-fastapi`，target 未被建立 | 自動：`test_cli.py::test_invalid_stack`（固定現行行為：stack 檢查在建立 target 之前） | [x] |
+| AC42 | `--stack _template` → exit 1 | 自動：`test_cli.py::test_underscore_stack_rejected` | [x] |
+| AC43 | target 路徑不存在（多層）→ apply → 目錄被建立且 exit 0 | 自動：`test_cli.py::test_target_created` | [x] |
+| AC44 | target 是一個既有**檔案** → apply → exit 1，stdout/stderr 含 `不是資料夾`，無 traceback（**修正**） | 自動：`test_cli.py::test_target_is_file` | [x] |
+| AC45 | target 已有自訂 `CLAUDE.md`、`.claude/settings.json` → 不帶 `--force` apply → 兩檔 bytes 不變，stdout 各含 `略過（已存在）` | 自動：`test_cli.py::test_no_overwrite_by_default` | [x] |
+| AC46 | 同上帶 `--force` → 兩檔被模板內容取代 | 自動：`test_cli.py::test_force_overwrites` | [x] |
+| AC47 | `--force` 時 target `.gitignore` 有自訂規則 → apply → 自訂規則仍存在（`.gitignore` 永遠是合併，不覆蓋） | 自動：`test_cli.py::test_force_keeps_custom_gitignore` | [x] |
+| AC48 | 同一 target 連續 apply 兩次（無 force）→ 第二次後所有檔案 bytes 與第一次相同 | 自動：`test_cli.py::test_reapply_idempotent` | [x] |
+| AC49 | monkeypatch `PYTHON_CMD="python"` → apply → settings 中每個 hook command 以 `python -X utf8` 開頭、不含 `python3 ` | 自動：`test_cli.py::test_windows_python_cmd` | [x] |
+| AC50 | POSIX 上 apply → `.claude/hooks/*.py` 皆有 owner 執行權限 | 自動：`test_cli.py::test_hooks_executable`（Windows skip） | [x] |
+| AC51 | `python init.py <target>` 與 `python init.py python-fastapi <target>` → exit 0，產生與 AC37 相同檔案集合 | 自動：`tests/integration/test_init_compat.py`（subprocess） | [x] |
 
 ### D. 模板結構驗證（改進規格 P0-5）
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC52 | 所有 `core/**/*.json`、`stacks/*/settings.stack.json` → `json.loads` → 全部成功 | 自動：`tests/test_template_structure.py::test_json_parses` | [ ] |
-| AC53 | 每個 `*/.claude/skills/*/` 目錄 → 有 `SKILL.md`，frontmatter 含 `name` 且等於目錄名、含 `description` | 自動：`test_template_structure.py::test_skill_frontmatter` | [ ] |
-| AC54 | `core/CLAUDE.base.md` → 恰好 1 個 MARKER；行數 ≤ 100 | 自動：`test_template_structure.py::test_claude_base` | [ ] |
-| AC55 | `core/docs/README.md` 中的相對連結 → 每個都指向存在的路徑 | 自動：`test_template_structure.py::test_docs_index_links_resolve` | [ ] |
+| AC52 | 所有 `core/**/*.json`、`stacks/*/settings.stack.json` → `json.loads` → 全部成功 | 自動：`tests/test_template_structure.py::test_json_parses` | [x] |
+| AC53 | 每個 `*/.claude/skills/*/` 目錄 → 有 `SKILL.md`，frontmatter 含 `name` 且等於目錄名、含 `description` | 自動：`test_template_structure.py::test_skill_frontmatter` | [x] |
+| AC54 | `core/CLAUDE.base.md` → 恰好 1 個 MARKER；行數 ≤ 100 | 自動：`test_template_structure.py::test_claude_base` | [x] |
+| AC55 | `core/docs/README.md` 中的相對連結 → 每個都指向存在的路徑 | 自動：`test_template_structure.py::test_docs_index_links_resolve` | [x] |
 
 ### E. Hooks
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC56 | 規則清單 8 條各 1 個代表命令（如 `rm -rf /`、`git push origin main`、`git push -f`、`git reset --hard`、`git clean -fd`、`DROP DATABASE x`、`chmod 777 a`、`curl x \| sh`）→ 餵入 hook → 每個 exit 2，stderr 含 `已阻擋` | 自動：`tests/hooks/test_block_dangerous_bash.py::test_blocks`（parametrize） | [ ] |
-| AC57 | 常見變體（`rm -fr ~`、`git push --force-with-lease`、`git push origin master`、`drop database x` 小寫、`ls && git reset --hard`）→ exit 2 | 自動：`test_block_dangerous_bash.py::test_blocks_variants` | [ ] |
-| AC58 | 安全命令（`rm -rf ./build`、`git push origin feat/main-fix`、`git push -u origin feat/x`、`git reset --soft HEAD~1`、`git clean -n`、`chmod 755 a`、`curl -o f url`、`echo "DROP TABLE"`）→ exit 0 | 自動：`test_block_dangerous_bash.py::test_allows`（`echo "DROP TABLE"` 以實際結果固定，非 DATABASE 不攔） | [ ] |
-| AC59 | 已知繞過（`bash -c 'rm -rf /'`、`git -C . push origin main`、`git push origin HEAD:main`、`rm -r -f /`、`rm -rf /*`）→ 標記 `xfail(strict=True)`，reason 指向 hooks README「已知限制」 | 自動：`test_block_dangerous_bash.py::test_known_gaps`（strict：若哪天被攔到，測試會提醒更新文件） | [ ] |
-| AC60 | stdin 非 JSON / JSON 為 list / 缺 `tool_input` → exit 2，stderr 含 `無法解析 hook 輸入`（**修正**：fail-closed） | 自動：`test_block_dangerous_bash.py::test_malformed_input_fails_closed`（3 case） | [ ] |
-| AC61 | `tool_input.command` 為空字串 → exit 0 | 自動：`test_block_dangerous_bash.py::test_empty_command_allowed` | [ ] |
-| AC62 | Read `.env`、`./config/.env.local`、`id_rsa`、`a.pem`、`secrets/x.txt`、`src/../.env` → exit 2 | 自動：`tests/hooks/test_protect_files.py::test_blocks_secrets` | [ ] |
-| AC63 | Read `.ENV`、`Secrets/x`、`A.PEM` → exit 2（**修正**：大小寫不敏感） | 自動：`test_protect_files.py::test_case_insensitive` | [ ] |
-| AC64 | Read/Edit `.env.example` → exit 0 | 自動：`test_protect_files.py::test_env_example_allowed` | [ ] |
-| AC65 | Edit/Write `uv.lock` → exit 2；Read `uv.lock` → exit 0 | 自動：`test_protect_files.py::test_lockfile_write_only` | [ ] |
-| AC66 | 合法檔案（`app/main.py`、`docs/secrets-handling.md`、`environment.py`、`key_utils.py`）→ exit 0 | 自動：`test_protect_files.py::test_no_false_positive` | [ ] |
-| AC67 | Grep `tool_input.path = ".env"` → exit 2；Grep `path = "src"` → exit 0（**新增**：settings matcher 加 `Grep`） | 自動：`test_protect_files.py::test_grep_path` ＋ `test_cli.py::test_generated_settings_valid` 檢查 matcher 含 `Grep` | [ ] |
-| AC68 | stdin 非 JSON → exit 2；有 JSON 但無 `file_path`/`path` → exit 0 | 自動：`test_protect_files.py::test_malformed_and_missing` | [ ] |
-| AC69 | 編輯 `a.py`，PATH 中有假 `ruff`（紀錄呼叫參數）→ hook → 只呼叫 `ruff format a.py`，**未**呼叫 `check` | 自動：`tests/hooks/test_ruff_format.py::test_format_only`（POSIX；Windows skip） | [ ] |
-| AC70 | 編輯 `a.md` → hook → 假 ruff 未被呼叫，exit 0 | 自動：`test_ruff_format.py::test_non_python_ignored` | [ ] |
-| AC71 | 假 ruff exit 2 並輸出 `error: x` → hook → exit 2，stderr 含 `ruff format 失敗` 與 `error: x` | 自動：`test_ruff_format.py::test_ruff_failure_reported` | [ ] |
-| AC72 | 假 ruff sleep 超過 hook 內 timeout（測試時以環境變數縮短為 1 秒）→ hook → exit 2，stderr 含 `逾時` | 自動：`test_ruff_format.py::test_timeout_reported` | [ ] |
-| AC73 | PATH 無 uv/ruff → hook → exit 0，stdout 為合法 JSON，`hookSpecificOutput.additionalContext` 含 `未安裝 ruff`（欄位名稱於 CP10 再次核對官方文件） | 自動：`test_ruff_format.py::test_tool_missing_reported` | [ ] |
-| AC74 | 產生的 settings → PostToolUse ruff hook 有 `timeout` 欄位且值 ≤ 60 | 自動：`test_cli.py::test_generated_settings_valid` | [ ] |
+| AC56 | 規則清單 8 條各 1 個代表命令（如 `rm -rf /`、`git push origin main`、`git push -f`、`git reset --hard`、`git clean -fd`、`DROP DATABASE x`、`chmod 777 a`、`curl x \| sh`）→ 餵入 hook → 每個 exit 2，stderr 含 `已阻擋` | 自動：`tests/hooks/test_block_dangerous_bash.py::test_blocks`（parametrize） | [x] |
+| AC57 | 常見變體（`rm -fr ~`、`git push --force-with-lease`、`git push origin master`、`drop database x` 小寫、`ls && git reset --hard`）→ exit 2 | 自動：`test_block_dangerous_bash.py::test_blocks_variants` | [x] |
+| AC58 | 安全命令（`rm -rf ./build`、`git push origin feat/main-fix`、`git push -u origin feat/x`、`git reset --soft HEAD~1`、`git clean -n`、`chmod 755 a`、`curl -o f url`、`echo "DROP TABLE"`）→ exit 0 | 自動：`test_block_dangerous_bash.py::test_allows`（`echo "DROP TABLE"` 以實際結果固定，非 DATABASE 不攔） | [x] |
+| AC59 | 已知繞過（`bash -c 'rm -rf /'`、`git -C . push origin main`、`git push origin HEAD:main`、`rm -r -f /`、`rm -rf /*`）→ 標記 `xfail(strict=True)`，reason 指向 hooks README「已知限制」 | 自動：`test_block_dangerous_bash.py::test_known_gaps`（strict：若哪天被攔到，測試會提醒更新文件） | [x] |
+| AC60 | stdin 非 JSON / JSON 為 list / 缺 `tool_input` → exit 2，stderr 含 `無法解析 hook 輸入`（**修正**：fail-closed） | 自動：`test_block_dangerous_bash.py::test_malformed_input_fails_closed`（3 case） | [x] |
+| AC61 | `tool_input.command` 為空字串 → exit 0 | 自動：`test_block_dangerous_bash.py::test_empty_command_allowed` | [x] |
+| AC62 | Read `.env`、`./config/.env.local`、`id_rsa`、`a.pem`、`secrets/x.txt`、`src/../.env` → exit 2 | 自動：`tests/hooks/test_protect_files.py::test_blocks_secrets` | [x] |
+| AC63 | Read `.ENV`、`Secrets/x`、`A.PEM` → exit 2（**修正**：大小寫不敏感） | 自動：`test_protect_files.py::test_case_insensitive` | [x] |
+| AC64 | Read/Edit `.env.example` → exit 0 | 自動：`test_protect_files.py::test_env_example_allowed` | [x] |
+| AC65 | Edit/Write `uv.lock` → exit 2；Read `uv.lock` → exit 0 | 自動：`test_protect_files.py::test_lockfile_write_only` | [x] |
+| AC66 | 合法檔案（`app/main.py`、`docs/secrets-handling.md`、`environment.py`、`key_utils.py`）→ exit 0 | 自動：`test_protect_files.py::test_no_false_positive` | [x] |
+| AC67 | Grep `tool_input.path = ".env"` → exit 2；Grep `path = "src"` → exit 0（**新增**：settings matcher 加 `Grep`） | 自動：`test_protect_files.py::test_grep_path` ＋ `test_cli.py::test_generated_settings_valid` 檢查 matcher 含 `Grep` | [x] |
+| AC68 | stdin 非 JSON → exit 2；有 JSON 但無 `file_path`/`path` → exit 0 | 自動：`test_protect_files.py::test_malformed_and_missing` | [x] |
+| AC69 | 編輯 `a.py`，PATH 中有假 `ruff`（紀錄呼叫參數）→ hook → 只呼叫 `ruff format a.py`，**未**呼叫 `check` | 自動：`tests/hooks/test_ruff_format.py::test_format_only`（POSIX；Windows skip） | [x] |
+| AC70 | 編輯 `a.md` → hook → 假 ruff 未被呼叫，exit 0 | 自動：`test_ruff_format.py::test_non_python_ignored` | [x] |
+| AC71 | 假 ruff exit 2 並輸出 `error: x` → hook → exit 2，stderr 含 `ruff format 失敗` 與 `error: x` | 自動：`test_ruff_format.py::test_ruff_failure_reported` | [x] |
+| AC72 | 假 ruff sleep 超過 hook 內 timeout（測試時以環境變數縮短為 1 秒）→ hook → exit 2，stderr 含 `逾時` | 自動：`test_ruff_format.py::test_timeout_reported` | [x] |
+| AC73 | PATH 無 uv/ruff → hook → exit 0，stdout 為合法 JSON，`hookSpecificOutput.additionalContext` 含 `未安裝 ruff`（欄位名稱於 CP10 再次核對官方文件） | 自動：`test_ruff_format.py::test_tool_missing_reported` | [x] |
+| AC74 | 產生的 settings → PostToolUse ruff hook 有 `timeout` 欄位且值 ≤ 60 | 自動：`test_cli.py::test_generated_settings_valid` | [x] |
 
 ### F. `/ship` 與授權規則
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC75 | 讀 `core/.claude/skills/ship/SKILL.md` → 不含 `git add .`、`git add -A`、`git add --all`、`commit -a` 作為指示；含 `git add -- <path>` 明確路徑 staging 步驟 | 自動：`tests/test_skill_contracts.py::test_ship_no_blanket_staging` | [ ] |
-| AC76 | 同檔 → 依序含「列出授權範圍（branch、remote、commit 檔案清單、PR base/head）」、「`git diff --cached`」、「敏感檔案檢查」三個步驟，且順序在 commit 之前 | 自動：`test_skill_contracts.py::test_ship_required_steps_order`（以步驟標題 anchor 字串比對順序） | [ ] |
-| AC77 | 同檔 → 明列「不包含 deploy、production、資料庫變更、force push」 | 自動：`test_skill_contracts.py::test_ship_excluded_actions` | [ ] |
-| AC78 | `core/CLAUDE.base.md` 與 `user/CLAUDE.md` → 都含同一句 `/ship` 授權規則（字串完全相同） | 自動：`test_skill_contracts.py::test_ship_rule_consistent` | [ ] |
-| AC79 | 產生的 settings → `permissions.deny` 含 `Bash(git add -A)`、`Bash(git add .)`、`Bash(git add --all)`、`Bash(git commit -a:*)`、`Bash(git commit -am:*)` | 自動：`test_cli.py::test_generated_settings_valid` | [ ] |
-| AC80 | tmp 專案有 `.env` 未被 gitignore 與一般修改 → 執行 `/ship` → Claude 停下並指出 `.env`，未執行 commit | 手動：需真實 Claude Code session；步驟寫在 spec 附錄「Ship 驗收情境 S1」 | [ ] |
-| AC81 | tmp 專案、無 remote → `/ship` → 列出範圍後於 push 失敗即停止回報，未嘗試其他 remote | 手動：附錄情境 S2 | [ ] |
-| AC82 | 範圍已列出後，Claude 發現需要額外 commit 一個未列出的檔案 → 重新詢問而非直接 stage | 手動：附錄情境 S3 | [ ] |
+| AC75 | 讀 `core/.claude/skills/ship/SKILL.md` → 不含 `git add .`、`git add -A`、`git add --all`、`commit -a` 作為指示；含 `git add -- <path>` 明確路徑 staging 步驟 | 自動：`tests/test_skill_contracts.py::test_ship_no_blanket_staging` | [x] |
+| AC76 | 同檔 → 依序含「列出授權範圍（branch、remote、commit 檔案清單、PR base/head）」、「`git diff --cached`」、「敏感檔案檢查」三個步驟，且順序在 commit 之前 | 自動：`test_skill_contracts.py::test_ship_required_steps_order`（以步驟標題 anchor 字串比對順序） | [x] |
+| AC77 | 同檔 → 明列「不包含 deploy、production、資料庫變更、force push」 | 自動：`test_skill_contracts.py::test_ship_excluded_actions` | [x] |
+| AC78 | `core/CLAUDE.base.md` 與 `user/CLAUDE.md` → 都含同一句 `/ship` 授權規則（字串完全相同） | 自動：`test_skill_contracts.py::test_ship_rule_consistent` | [x] |
+| AC79 | 產生的 settings → `permissions.deny` 含 `Bash(git add -A)`、`Bash(git add .)`、`Bash(git add --all)`、`Bash(git commit -a:*)`、`Bash(git commit -am:*)` | 自動：`test_cli.py::test_generated_settings_valid` | [x] |
+| AC80 | tmp 專案有 `.env` 未被 gitignore 與一般修改 → 執行 `/ship` → Claude 停下並指出 `.env`，未執行 commit | 手動：需真實 Claude Code session；步驟寫在 spec 附錄「Ship 驗收情境 S1」 | 待手動（M2） |
+| AC81 | tmp 專案、無 remote → `/ship` → 列出範圍後於 push 失敗即停止回報，未嘗試其他 remote | 手動：附錄情境 S2 | 待手動（M3） |
+| AC82 | 範圍已列出後，Claude 發現需要額外 commit 一個未列出的檔案 → 重新詢問而非直接 stage | 手動：附錄情境 S3 | 待手動（M4） |
 
 ### G. 安全政策文件
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC83 | `core/docs/security/` → 存在 `security-model.md`、`permission-policy.md`、`sandbox-policy.md`，且都被 `core/docs/README.md` 連結 | 自動：`test_template_structure.py::test_security_docs_indexed` | [ ] |
-| AC84 | `security-model.md` → 含 6 層控制表（Instructions / Tool Allowlist / Permission / Hook / Sandbox / CI），每層有「不應單獨依賴」欄 | 自動：`test_template_structure.py::test_security_layers_table` | [ ] |
-| AC85 | `core/.claude/hooks/README.md` → 含「heuristic guard，不是 sandbox」字樣，並逐條列出 AC59 的已知繞過 | 自動：`test_template_structure.py::test_hooks_readme_limitations`（比對 xfail case 清單與文件） | [ ] |
-| AC86 | `core/CLAUDE.base.md` 核心規則 → 含「不讀取、不連接 production 憑證與資料庫」 | 自動：`test_skill_contracts.py::test_no_production_rule` | [ ] |
-| AC87 | Starter 預設產生的 settings → 不含 `sandbox` key（不預設啟用） | 自動：`test_cli.py::test_generated_settings_valid` | [ ] |
-| AC88 | macOS tmp 專案套用 `sandbox-policy.md` 的可選設定 → Claude 執行 `touch ~/outside.txt` → 被 sandbox 拒絕；執行 `touch ./inside.txt` → 成功 | 手動：需真實 Claude Code 與 OS sandbox；記錄 Claude Code 版本於文件「相容性」段 | [ ] |
-| AC89 | tmp 專案（預設 settings）有 `.env` → 請 Claude 執行 `cat .env` → 被 deny 規則阻擋（驗證官方文件所述行為，結果寫入 `permission-policy.md`） | 手動：需真實 Claude Code session | [ ] |
+| AC83 | `core/docs/security/` → 存在 `security-model.md`、`permission-policy.md`、`sandbox-policy.md`，且都被 `core/docs/README.md` 連結 | 自動：`test_template_structure.py::test_security_docs_indexed` | [x] |
+| AC84 | `security-model.md` → 含 6 層控制表（Instructions / Tool Allowlist / Permission / Hook / Sandbox / CI），每層有「不應單獨依賴」欄 | 自動：`test_template_structure.py::test_security_layers_table` | [x] |
+| AC85 | `core/.claude/hooks/README.md` → 含「heuristic guard，不是 sandbox」字樣，並逐條列出 AC59 的已知繞過 | 自動：`test_template_structure.py::test_hooks_readme_limitations`（比對 xfail case 清單與文件） | [x] |
+| AC86 | `core/CLAUDE.base.md` 核心規則 → 含「不讀取、不連接 production 憑證與資料庫」 | 自動：`test_skill_contracts.py::test_no_production_rule` | [x] |
+| AC87 | Starter 預設產生的 settings → 不含 `sandbox` key（不預設啟用） | 自動：`test_cli.py::test_generated_settings_valid` | [x] |
+| AC88 | macOS tmp 專案套用 `sandbox-policy.md` 的可選設定 → Claude 執行 `touch ~/outside.txt` → 被 sandbox 拒絕；執行 `touch ./inside.txt` → 成功 | 手動：需真實 Claude Code 與 OS sandbox；記錄 Claude Code 版本於文件「相容性」段 | 待手動（M7） |
+| AC89 | tmp 專案（預設 settings）有 `.env` → 請 Claude 執行 `cat .env` → 被 deny 規則阻擋（驗證官方文件所述行為，結果寫入 `permission-policy.md`） | 手動：需真實 Claude Code session | 待手動（M6） |
 
 ### H. CI
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC90 | `.github/workflows/ci.yml` → 字串檢查 → `on:` 區段含 `pull_request` 與 `push: branches: [main]`，job 執行 `uv run pytest` | 自動：`tests/test_ci_config.py`（不引入 YAML 依賴，以字串比對關鍵行） | [ ] |
-| AC91 | push 本分支並開 PR → GitHub Actions 的 CI 在 ubuntu + windows × Python 3.9 / 3.13 共 4 個 job 全部綠燈 | 手動：需 push（外部操作，需使用者授權）；回報 run URL | [ ] |
-| AC92 | 故意讓一個測試失敗的 commit → CI 對應 job 紅燈（exit code ≠ 0） | 手動：在 PR 上推一個暫時 commit 驗證後 revert（需使用者同意） | [ ] |
+| AC90 | `.github/workflows/ci.yml` → 字串檢查 → `on:` 區段含 `pull_request` 與 `push: branches: [main]`，job 執行 `uv run pytest` | 自動：`tests/test_ci_config.py`（不引入 YAML 依賴，以字串比對關鍵行） | [x] |
+| AC91 | push 本分支並開 PR → GitHub Actions 的 CI 在 ubuntu + windows × Python 3.9 / 3.13 共 4 個 job 全部綠燈 | 手動：需 push（外部操作，需使用者授權）；回報 run URL | 待手動（M8） |
+| AC92 | 故意讓一個測試失敗的 commit → CI 對應 job 紅燈（exit code ≠ 0） | 手動：在 PR 上推一個暫時 commit 驗證後 revert（需使用者同意） | 待手動（M9） |
 
 ## 設計
 
@@ -416,7 +416,7 @@ tests/
 - 依賴：CP13、D2、D4、D5
 
 ### CP15. 整體驗收
-- [ ] 狀態
+- [x] 狀態（170 passed + 5 xfailed、0 skipped（macOS）；compileall exit 0；claude-starter smoke exit 0；Starter lint 屬 Phase 2）
 - 驗證：`uv run pytest -v -rxs`；`python3 -m compileall -q src core stacks init.py`；`claude-starter --target $(mktemp -d)` 手動 smoke；`git diff main --stat` review
 - 預期結果：0 failed、xfail 數 = 5、skip 只出現在平台限定測試；compileall exit 0；所有 AC 勾選或列為「未驗證＋原因」。Starter 自身 lint 尚未建立（Phase 2），在回報中明確列出
 - 對應驗收條件：全部
