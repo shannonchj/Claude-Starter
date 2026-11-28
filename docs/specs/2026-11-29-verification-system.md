@@ -216,7 +216,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：CP5
 
 ### CP7. verifier 接入工作流程
-- [ ] 狀態
+- [x] 狀態（verify exit 0；AC26/27 記錄為 M10/M11）
 - 修改內容：`/review` 第 4 步改交給 verifier；`CLAUDE.base.md`「工作方式」完成前檢查改為 verifier；手動驗證項目 M10、M11 寫入 `docs/testing/manual-verification.md`
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：exit 0

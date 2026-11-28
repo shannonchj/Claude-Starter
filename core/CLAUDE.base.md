@@ -53,6 +53,6 @@
 ## 工作方式
 - 較大的改動先用 Plan mode 提出計畫，確認後再實作
 - 檢查指令以「Quality Gate」為唯一來源；缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過
-- 完成前要跑 Quality Gate 的完整驗證，全部通過才算完成；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
+- 完成前交給 verifier subagent 執行 Quality Gate；Status 為 PASS 才算完成，FAIL 時修正後重新驗證；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
 - 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
 - 回覆使用繁體中文；程式碼、識別名稱、commit 訊息使用英文

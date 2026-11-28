@@ -35,7 +35,8 @@ claude-starter/
 │   │   └── agents/
 │   │       ├── code-reviewer.md          # 唯讀審查
 │   │       ├── researcher.md             # 唯讀搜尋，只回報結論
-│   │       └── test-writer.md            # 撰寫測試
+│   │       ├── test-writer.md            # 撰寫測試
+│   │       └── verifier.md               # 唯讀執行 Quality Gate，回報 PASS/FAIL/BLOCKED/NOT RUN
 │   └── docs/
 │       ├── README.md                     # 文件放置規則與導覽
 │       ├── progress.md                   # 進度（/progress 維護，40 行內）
@@ -137,6 +138,7 @@ python3 init.py <stack> ../my-project [--force]
 | 規劃 | `/plan-feature <需求描述>` → 產出 `docs/specs/<slug>.md` → 你確認 |
 | 實作 | 依 checkpoint 逐步實作，每個 checkpoint 跑完驗證、符合預期結果才進下一步；大改動先開 Plan mode（Shift+Tab） |
 | 測試 | 請 test-writer agent 補測試，或在計畫中採 TDD |
+| 驗證 | verifier agent 執行 CLAUDE.md「Quality Gate」，PASS 才算完成 |
 | 審查 | `/review` |
 | 交付 | `/ship` |
 | 記錄 | 任務告一段落時 `/progress`；新 session 開頭請 Claude 讀 `docs/progress.md` |

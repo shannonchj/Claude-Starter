@@ -60,3 +60,13 @@ def test_verifier_uses_quality_gate():
 def test_read_only_agents_have_no_write_tools():
     for name in ("code-reviewer", "researcher", "verifier"):
         assert not tools_of(name) & WRITE_TOOLS, name
+
+
+def test_workflow_uses_verifier():
+    review = (REPO / "core" / ".claude" / "skills" / "review" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    base = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
+    assert "**verifier**" in review
+    assert "Status 非 PASS 時，審查結果不可標為「通過」" in review
+    assert "交給 verifier subagent 執行 Quality Gate" in base
