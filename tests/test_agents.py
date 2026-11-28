@@ -150,3 +150,64 @@ def test_plan_feature_uses_architect_conditionally():
     )
     assert "符合 architect 觸發條件時交給 architect" in text
     assert "整合 architect 報告到規格的設計段" in text
+
+
+# ---- security-reviewer ----
+
+
+def test_security_reviewer_tools():
+    assert frontmatter(load("security-reviewer"))["name"].strip() == "security-reviewer"
+    assert not tools_of("security-reviewer") & WRITE_TOOLS
+
+
+def test_security_reviewer_statuses():
+    assert "Status: PASS / FINDINGS / BLOCKED / NOT APPLICABLE" in load("security-reviewer")
+
+
+def test_security_finding_fields():
+    text = load("security-reviewer")
+    for field in (
+        "ID",
+        "Severity",
+        "Category",
+        "File/Line",
+        "Evidence",
+        "Impact",
+        "Recommendation",
+    ):
+        assert f"- {field}:" in text, field
+
+
+def test_security_severity_scale():
+    assert "Critical / High / Medium / Low" in load("security-reviewer")
+
+
+def test_security_no_speculation():
+    assert "沒有證據的推測不可列為 finding，改列 Residual Risks" in load("security-reviewer")
+
+
+def test_security_restrictions():
+    text = load("security-reviewer")
+    assert "不可修改任何檔案" in text
+    assert "不可自行接受風險" in text
+
+
+def test_security_triggers():
+    text = load("security-reviewer")
+    for trigger in (
+        "Authentication / Authorization",
+        "Session、Token、Credential",
+        "User input / validation",
+        "SQL、ORM query、file upload",
+        "External API、webhook",
+        "Secrets、環境變數",
+        "Database migration / 資料刪除",
+        "Permission、admin 功能",
+        "Deployment、infrastructure",
+        "reviewer 判定涉及安全風險",
+    ):
+        assert trigger in text, trigger
+
+
+def test_security_scope_vs_code_reviewer():
+    assert "只審安全類別，不重複回報一般正確性與風格問題" in load("security-reviewer")

@@ -134,7 +134,7 @@
 - 依賴：CP1
 
 ### CP3. security-reviewer agent
-- [ ] 狀態
+- [x] 狀態（實作前 8 failed → 實作後 24 passed；verify exit 0）
 - 修改內容：`test_agents.py` 補 AC11–AC18 → 新增 `security-reviewer.md`；REAL_FILES
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 failed；實作後 exit 0

@@ -20,6 +20,7 @@ REAL_FILES = [
     ".claude/skills/ship/SKILL.md",
     ".claude/agents/verifier.md",
     ".claude/agents/architect.md",
+    ".claude/agents/security-reviewer.md",
 ]
 
 
