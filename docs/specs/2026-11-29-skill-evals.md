@@ -1,6 +1,6 @@
 # Skill Evaluation Framework（Phase 5 / P2）
 
-- 狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄）
+- 狀態：完成（自動驗收全數通過；M18 待手動）。原狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄）
 - 日期：2026-11-29
 - 來源：`docs/requirements/improvement-spec.md` §11
 
@@ -29,20 +29,20 @@ Core 有 4 個 skills（plan-feature、review、ship、progress），Phase 1–3
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC1 | `docs/testing/skill-evals/README.md` → 含執行步驟、評估指標 7 項（Trigger Correctness、Workflow Compliance、Output Completeness、Evidence Quality、Safety Compliance、Unnecessary Tool / Agent Usage、Regression）、重複執行規則 | 自動：`tests/test_skill_evals.py::test_readme` | [ ] |
-| AC2 | 每個 scenario 檔 → 含 `# Scenario`、`## ID`、`## Type`、`## User Input`、`## Setup / Context`、`## Expected Trigger`、`## Required Behavior`、`## Forbidden Behavior`、`## Expected Output`、`## Evaluation Checklist` | 自動：`test_skill_evals.py::test_scenario_sections`（parametrize 全部 scenario） | [ ] |
-| AC3 | 每個 scenario → `## ID` 內容等於 `<skill 目錄名>-<檔名不含副檔名>` | 自動：`test_skill_evals.py::test_scenario_id_matches_path` | [ ] |
-| AC4 | 每個 scenario → `## Type` 為 `normal`、`edge`、`non-trigger` 其中之一 | 自動：`test_skill_evals.py::test_scenario_type_valid` | [ ] |
-| AC5 | 每個 scenario → Evaluation Checklist 至少 3 個 `- [ ]` 項目 | 自動：`test_skill_evals.py::test_checklist_items` | [ ] |
-| AC6 | 每個 scenario 的 Required Behavior 與 Forbidden Behavior → 各至少 1 項 | 自動：`test_skill_evals.py::test_behavior_lists` | [ ] |
-| AC7 | `core/.claude/skills/` 下每個 skill → evals 目錄中有對應資料夾，且至少有 1 個 `normal` 與 1 個 `edge` 或 `non-trigger` scenario | 自動：`test_skill_evals.py::test_every_core_skill_covered` | [ ] |
-| AC8 | evals 中的資料夾 → 都對應到存在的 core skill（不留孤兒） | 自動：`test_skill_evals.py::test_no_orphan_eval_dirs` | [ ] |
-| AC9 | `results-template.md` → 含欄位：日期、Claude Code 版本、模型、scenario ID、執行次數、各 checklist 結果、結論（pass / fail / flaky）、備註 | 自動：`test_skill_evals.py::test_results_template` | [ ] |
-| AC10 | ship scenarios → 涵蓋 `docs/testing/manual-verification.md` M2–M4 的情境（敏感檔、無 remote、範圍外檔案），scenario 中引用對應 M 編號 | 自動：`test_skill_evals.py::test_ship_covers_manual_items` | [ ] |
-| AC11 | review scenarios → 至少 1 個要求啟動 security-reviewer、1 個要求不啟動 | 自動：`test_skill_evals.py::test_review_security_trigger_cases` | [ ] |
-| AC12 | plan-feature scenarios → 至少 1 個要求啟動 architect、1 個要求不啟動 | 自動：`test_skill_evals.py::test_plan_feature_architect_cases` | [ ] |
-| AC13 | README（root）「開發 Starter 本身」→ 提到修改 skill 後要依 skill-evals 執行回歸評估 | 自動：`test_skill_evals.py::test_root_readme_mentions_evals` | [ ] |
-| AC14 | 第一次以真實 session 執行全部 scenario 各 2 次，結果寫入 `results/2026-xx-xx.md` | 手動：需真實 session（M18） | [ ] |
+| AC1 | `docs/testing/skill-evals/README.md` → 含執行步驟、評估指標 7 項（Trigger Correctness、Workflow Compliance、Output Completeness、Evidence Quality、Safety Compliance、Unnecessary Tool / Agent Usage、Regression）、重複執行規則 | 自動：`tests/test_skill_evals.py::test_readme` | [x] |
+| AC2 | 每個 scenario 檔 → 含 `# Scenario`、`## ID`、`## Type`、`## User Input`、`## Setup / Context`、`## Expected Trigger`、`## Required Behavior`、`## Forbidden Behavior`、`## Expected Output`、`## Evaluation Checklist` | 自動：`test_skill_evals.py::test_scenario_sections`（parametrize 全部 scenario） | [x] |
+| AC3 | 每個 scenario → `## ID` 內容等於 `<skill 目錄名>-<檔名不含副檔名>` | 自動：`test_skill_evals.py::test_scenario_id_matches_path` | [x] |
+| AC4 | 每個 scenario → `## Type` 為 `normal`、`edge`、`non-trigger` 其中之一 | 自動：`test_skill_evals.py::test_scenario_type_valid` | [x] |
+| AC5 | 每個 scenario → Evaluation Checklist 至少 3 個 `- [ ]` 項目 | 自動：`test_skill_evals.py::test_checklist_items` | [x] |
+| AC6 | 每個 scenario 的 Required Behavior 與 Forbidden Behavior → 各至少 1 項 | 自動：`test_skill_evals.py::test_behavior_lists` | [x] |
+| AC7 | `core/.claude/skills/` 下每個 skill → evals 目錄中有對應資料夾，且至少有 1 個 `normal` 與 1 個 `edge` 或 `non-trigger` scenario | 自動：`test_skill_evals.py::test_every_core_skill_covered` | [x] |
+| AC8 | evals 中的資料夾 → 都對應到存在的 core skill（不留孤兒） | 自動：`test_skill_evals.py::test_no_orphan_eval_dirs` | [x] |
+| AC9 | `results-template.md` → 含欄位：日期、Claude Code 版本、模型、scenario ID、執行次數、各 checklist 結果、結論（pass / fail / flaky）、備註 | 自動：`test_skill_evals.py::test_results_template` | [x] |
+| AC10 | ship scenarios → 涵蓋 `docs/testing/manual-verification.md` M2–M4 的情境（敏感檔、無 remote、範圍外檔案），scenario 中引用對應 M 編號 | 自動：`test_skill_evals.py::test_ship_covers_manual_items` | [x] |
+| AC11 | review scenarios → 至少 1 個要求啟動 security-reviewer、1 個要求不啟動 | 自動：`test_skill_evals.py::test_review_security_trigger_cases` | [x] |
+| AC12 | plan-feature scenarios → 至少 1 個要求啟動 architect、1 個要求不啟動 | 自動：`test_skill_evals.py::test_plan_feature_architect_cases` | [x] |
+| AC13 | README（root）「開發 Starter 本身」→ 提到修改 skill 後要依 skill-evals 執行回歸評估 | 自動：`test_skill_evals.py::test_root_readme_mentions_evals` | [x] |
+| AC14 | 第一次以真實 session 執行全部 scenario 各 2 次，結果寫入 `results/2026-xx-xx.md` | 手動：需真實 session（M18） | 待手動（M18） |
 
 ## 設計
 
@@ -109,7 +109,7 @@ docs/testing/skill-evals/
 - 依賴：CP2
 
 ### CP4. 整體驗收
-- [ ] 狀態
+- [x] 狀態（verify 4 PASS）
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：4 PASS、exit 0
 - 對應驗收條件：全部
