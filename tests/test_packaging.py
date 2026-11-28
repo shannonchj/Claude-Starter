@@ -13,3 +13,10 @@ def test_pytest_not_runtime_dependency():
 def test_requires_python_at_least_39():
     text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert 'requires-python = ">=3.9"' in text
+
+
+def test_dev_tools():
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    dev = re.search(r"^\[dependency-groups\]\ndev = \[(.*?)\]", text, re.MULTILINE).group(1)
+    assert "pytest" in dev and "ruff" in dev
+    assert re.search(r"^dependencies = \[\]$", text, re.MULTILINE)
