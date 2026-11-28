@@ -408,7 +408,7 @@ tests/
 - 依賴：CP9–CP12
 
 ### CP14. Root CI
-- [ ] 狀態
+- [x] 狀態（本機 3.9 / 3.13 / 3.15 皆 170 passed + 5 xfailed；GitHub 執行記錄為 M8/M9（未 push））
 - 修改內容：`.github/workflows/ci.yml`（ubuntu + windows × 3.9 / 3.13，`astral-sh/setup-uv` 固定版本，`uv sync --group dev`、`uv run pytest -q`）、`tests/test_ci_config.py`、README「開發 Starter」段
 - 驗證：`uv run pytest tests/test_ci_config.py -v`；（經授權後）push 並開 PR
 - 預期結果：本機 passed；GitHub 上 4 個 job 綠燈（AC91）、故意失敗的 commit 紅燈（AC92）

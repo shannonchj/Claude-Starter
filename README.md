@@ -152,6 +152,19 @@ python3 init.py <stack> ../my-project [--force]
 7. 本機測試：`python3 init.py <new-stack> <暫存資料夾>`（直接讀 repo 內的模板，不用重新安裝）
 8. 合併進 main 後，各台電腦執行 `uv tool upgrade claude-starter` 取得新模板；要發布固定版本時，更新 `src/claude_starter/__init__.py` 的 `__version__` 並打 git tag
 
+## 開發 Starter 本身
+
+```bash
+uv sync --group dev          # 安裝 pytest（dev group，不影響 runtime 依賴）
+uv run pytest                # 全部測試：generator、CLI、hooks、模板結構、skill contract
+uv run pytest tests/hooks -rx   # 只跑 hooks，並列出已知限制（xfail）
+```
+
+- 測試只在 tmp 目錄產生檔案；`tests/conftest.py` 會在 session 結束時比對 `core/`、`stacks/`、`src/` 等檔案的 SHA-256，測試改到 repo 就失敗
+- 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
+- CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
+- 規格與計畫：`docs/specs/`；待手動驗證項目：`docs/testing/manual-verification.md`
+
 ## 節省 token 的原則（維護模板時請遵守）
 
 - CLAUDE.md 控制在 100 行內，只寫 Claude 從程式碼看不出來的事；細節放 `docs/`，CLAUDE.md 只留「需要時再讀」的指標
