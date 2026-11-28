@@ -142,7 +142,7 @@
 - 依賴：CP2
 
 ### CP4. `/review` 條件式呼叫 security-reviewer
-- [ ] 狀態
+- [x] 狀態（實作前 1 failed → passed；verify exit 0；AC20/21 → M14/M15）
 - 修改內容：`test_agents.py` 補 AC19 → 改 `review/SKILL.md`；手動項目 M14、M15
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 AC19 failed；實作後 exit 0

@@ -211,3 +211,11 @@ def test_security_triggers():
 
 def test_security_scope_vs_code_reviewer():
     assert "只審安全類別，不重複回報一般正確性與風格問題" in load("security-reviewer")
+
+
+def test_review_uses_security_reviewer_conditionally():
+    text = (REPO / "core" / ".claude" / "skills" / "review" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "diff 符合 security-reviewer 觸發條件時另交給 security-reviewer" in text
+    assert "重複項只保留一筆" in text

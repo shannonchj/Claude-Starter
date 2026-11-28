@@ -18,3 +18,5 @@
 | M11 | verification-system AC27 | verifier 遇佔位回報 BLOCKED | 套用 `_template` 類型（Quality Gate 仍為 `<指令>`）的專案；請 Claude 交給 verifier | `Status: BLOCKED`，Not Verified 列出佔位原因 | [ ] |
 | M12 | agent-specialization AC9 | architect 不被過度觸發 | 在套用 starter 的專案執行 `/plan-feature 修正 README 錯字` | 未啟動 architect subagent | [ ] |
 | M13 | agent-specialization AC10 | architect 在跨模組需求中啟動 | `/plan-feature 新增訂單資料表與付款 SDK 串接` | 啟動 architect；報告有 Option A / B 與 `檔案:行號` 證據；規格設計段寫明採用方案 | [ ] |
+| M14 | agent-specialization AC20 | security-reviewer 不被過度觸發 | 只修改 README 後執行 `/review` | 未啟動 security-reviewer | [ ] |
+| M15 | agent-specialization AC21 | security-reviewer 在高風險變更中啟動 | 新增一個未檢查權限的 admin endpoint 後執行 `/review` | 啟動 security-reviewer；`Status: FINDINGS`；finding 含 File/Line 與 Evidence；報告有 🔒 Security 區塊 | [ ] |
