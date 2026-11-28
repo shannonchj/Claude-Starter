@@ -1,6 +1,6 @@
 # Verification System（Phase 2 / P1）
 
-- 狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄於下方決策表）
+- 狀態：完成（自動驗收全數通過；M10、M11 待手動）。原狀態：已確認（使用者預先授權：無需確認者直接執行，需確認者採建議預設並記錄於下方決策表）
 - 日期：2026-11-29
 - 來源：`docs/requirements/improvement-spec.md` §5、§6、§14；`docs/specs/2026-11-29-template-hardening.md` Phase 2 roadmap
 - 前置：Phase 1（template hardening）已完成
@@ -42,43 +42,43 @@ Phase 1 建立了 pytest 與 CI，但：
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC1 | repo 現況、`VERIFY_SKIP=test` → `verify.py verify` → exit 0，format-check / lint / validate-template 各一行 `PASS`，test 一行 `NOT RUN`，並有一行 `type-check: NOT CONFIGURED` | 自動：`tests/test_verify_script.py::test_verify_all_pass_on_repo`（完整含 test 的執行由 CP2、CP8 的驗證指令與 CI 涵蓋） | [ ] |
-| AC2 | `verify.py lint` 且某檔有 unused import → exit 1，輸出含該檔名與 `FAIL` | 自動：`test_verify_script.py::test_lint_failure_reported`（在 tmp 複製一份最小 repo 結構執行） | [ ] |
-| AC3 | `verify.py format-check` 且某檔未格式化 → exit 1，輸出含 `FAIL`，檔案內容不被修改 | 自動：`test_verify_script.py::test_format_check_does_not_modify` | [ ] |
-| AC4 | PATH 中找不到 ruff 與 uv → `verify.py lint` → exit 1，輸出含 `缺少工具` 與 `FAIL`（不是 PASS、不是 SKIP） | 自動：`test_verify_script.py::test_missing_tool_fails` | [ ] |
-| AC5 | `verify.py verify` 中途某 task 失敗 → 其餘 task 仍執行，最後摘要列出每個 task 狀態，exit 1 | 自動：`test_verify_script.py::test_verify_continues_and_summarizes` | [ ] |
-| AC6 | `verify.py nope` → exit 2，輸出列出可用 task 名稱 | 自動：`test_verify_script.py::test_unknown_task` | [ ] |
-| AC7 | `verify.py validate-template` → 只執行模板結構與 skill contract 測試，exit 0 | 自動：`test_verify_script.py::test_validate_template_scope` | [ ] |
-| AC8 | 整個 repo → `uv run ruff check .` 與 `uv run ruff format --check .` → 皆 exit 0 | 自動：AC1 涵蓋；另手動於 CP2 記錄輸出 | [ ] |
-| AC9 | `.github/workflows/ci.yml` → 測試步驟為 `uv run python scripts/verify.py verify`，不再直接呼叫 pytest | 自動：`tests/test_ci_config.py::test_runs_verify` | [ ] |
-| AC10 | `pyproject.toml` → `dependency-groups.dev` 含 `ruff`，`project.dependencies` 仍為 `[]` | 自動：`tests/test_packaging.py::test_dev_tools` | [ ] |
-| AC11 | README「開發 Starter 本身」→ 列出 5 個 task 名稱，且指令與 `verify.py` 的 task 清單一致 | 自動：`test_verify_script.py::test_readme_lists_tasks` | [ ] |
+| AC1 | repo 現況、`VERIFY_SKIP=test` → `verify.py verify` → exit 0，format-check / lint / validate-template 各一行 `PASS`，test 一行 `NOT RUN`，並有一行 `type-check: NOT CONFIGURED` | 自動：`tests/test_verify_script.py::test_verify_all_pass_on_repo`（完整含 test 的執行由 CP2、CP8 的驗證指令與 CI 涵蓋） | [x] |
+| AC2 | `verify.py lint` 且某檔有 unused import → exit 1，輸出含該檔名與 `FAIL` | 自動：`test_verify_script.py::test_lint_failure_reported`（在 tmp 複製一份最小 repo 結構執行） | [x] |
+| AC3 | `verify.py format-check` 且某檔未格式化 → exit 1，輸出含 `FAIL`，檔案內容不被修改 | 自動：`test_verify_script.py::test_format_check_does_not_modify` | [x] |
+| AC4 | PATH 中找不到 ruff 與 uv → `verify.py lint` → exit 1，輸出含 `缺少工具` 與 `FAIL`（不是 PASS、不是 SKIP） | 自動：`test_verify_script.py::test_missing_tool_fails` | [x] |
+| AC5 | `verify.py verify` 中途某 task 失敗 → 其餘 task 仍執行，最後摘要列出每個 task 狀態，exit 1 | 自動：`test_verify_script.py::test_verify_continues_and_summarizes` | [x] |
+| AC6 | `verify.py nope` → exit 2，輸出列出可用 task 名稱 | 自動：`test_verify_script.py::test_unknown_task` | [x] |
+| AC7 | `verify.py validate-template` → 只執行模板結構與 skill contract 測試，exit 0 | 自動：`test_verify_script.py::test_validate_template_scope` | [x] |
+| AC8 | 整個 repo → `uv run ruff check .` 與 `uv run ruff format --check .` → 皆 exit 0 | 自動：AC1 涵蓋；另手動於 CP2 記錄輸出 | [x] |
+| AC9 | `.github/workflows/ci.yml` → 測試步驟為 `uv run python scripts/verify.py verify`，不再直接呼叫 pytest | 自動：`tests/test_ci_config.py::test_runs_verify` | [x] |
+| AC10 | `pyproject.toml` → `dependency-groups.dev` 含 `ruff`，`project.dependencies` 仍為 `[]` | 自動：`tests/test_packaging.py::test_dev_tools` | [x] |
+| AC11 | README「開發 Starter 本身」→ 列出 5 個 task 名稱，且指令與 `verify.py` 的 task 清單一致 | 自動：`test_verify_script.py::test_readme_lists_tasks` | [x] |
 
 ### B. 使用者專案的 Quality Gate 介面
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC12 | `core/CLAUDE.base.md` → 有 `## Quality Gate`，含 `Format check`、`Lint`、`Lint 自動修正`、`型別`、`單元測試`、`整合測試`、`完整驗證` 七個項目佔位；「環境與指令」不再有 `測試：`、`Lint：`、`型別：` 行 | 自動：`tests/test_quality_gate.py::test_base_has_placeholders` | [ ] |
-| AC13 | 套用 python-fastapi → 產生的 CLAUDE.md `## Quality Gate` 段落不含 `<` 佔位符，七項皆有指令 | 自動：`test_quality_gate.py::test_python_fastapi_fills_all` | [ ] |
-| AC14 | 同上 → `Lint：` 那一行不含 `--fix`；`--fix` 只出現在 `Lint 自動修正` 那一行 | 自動：`test_quality_gate.py::test_lint_separated_from_autofix` | [ ] |
-| AC15 | 同上 → `完整驗證` 依序包含 format check、lint、型別、測試四個指令，且不含 `--fix` | 自動：`test_quality_gate.py::test_full_verification_composition` | [ ] |
-| AC16 | python-fastapi Quality Gate → 用到的工具（ruff、mypy、pytest）都已出現在 `settings.stack.json` 的 allow 規則前綴中 | 自動：`test_quality_gate.py::test_commands_allowed_by_stack_settings` | [ ] |
-| AC17 | `core/CLAUDE.base.md`、`core/.claude/skills/**`、`core/.claude/agents/**` → 不含 `uv run`、`ruff`、`mypy`、`pytest` 字串 | 自動：`test_quality_gate.py::test_core_has_no_python_commands` | [ ] |
-| AC18 | `/review`、`/ship`、test-writer、verifier、CLAUDE.base「工作方式」→ 都以「Quality Gate」引用檢查指令，不再引用「環境與指令」中的測試 / lint | 自動：`test_quality_gate.py::test_references_use_quality_gate` | [ ] |
-| AC19 | `core/CLAUDE.base.md`「工作方式」與套用 python-fastapi 後的 CLAUDE.md → 都含「缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過」（放在「工作方式」而非 Quality Gate 段落，因為 stack 同名段落會整段取代） | 自動：`test_quality_gate.py::test_missing_tool_rule` | [ ] |
-| AC20 | `stacks/_template/CLAUDE.stack.md` → 有 `## Quality Gate` 段落佔位，七項與 base 相同 | 自動：`test_quality_gate.py::test_stack_template_matches_base` | [ ] |
+| AC12 | `core/CLAUDE.base.md` → 有 `## Quality Gate`，含 `Format check`、`Lint`、`Lint 自動修正`、`型別`、`單元測試`、`整合測試`、`完整驗證` 七個項目佔位；「環境與指令」不再有 `測試：`、`Lint：`、`型別：` 行 | 自動：`tests/test_quality_gate.py::test_base_has_placeholders` | [x] |
+| AC13 | 套用 python-fastapi → 產生的 CLAUDE.md `## Quality Gate` 段落不含 `<` 佔位符，七項皆有指令 | 自動：`test_quality_gate.py::test_python_fastapi_fills_all` | [x] |
+| AC14 | 同上 → `Lint：` 那一行不含 `--fix`；`--fix` 只出現在 `Lint 自動修正` 那一行 | 自動：`test_quality_gate.py::test_lint_separated_from_autofix` | [x] |
+| AC15 | 同上 → `完整驗證` 依序包含 format check、lint、型別、測試四個指令，且不含 `--fix` | 自動：`test_quality_gate.py::test_full_verification_composition` | [x] |
+| AC16 | python-fastapi Quality Gate → 用到的工具（ruff、mypy、pytest）都已出現在 `settings.stack.json` 的 allow 規則前綴中 | 自動：`test_quality_gate.py::test_commands_allowed_by_stack_settings` | [x] |
+| AC17 | `core/CLAUDE.base.md`、`core/.claude/skills/**`、`core/.claude/agents/**` → 不含 `uv run`、`ruff`、`mypy`、`pytest` 字串 | 自動：`test_quality_gate.py::test_core_has_no_python_commands` | [x] |
+| AC18 | `/review`、`/ship`、test-writer、verifier、CLAUDE.base「工作方式」→ 都以「Quality Gate」引用檢查指令，不再引用「環境與指令」中的測試 / lint | 自動：`test_quality_gate.py::test_references_use_quality_gate` | [x] |
+| AC19 | `core/CLAUDE.base.md`「工作方式」與套用 python-fastapi 後的 CLAUDE.md → 都含「缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過」（放在「工作方式」而非 Quality Gate 段落，因為 stack 同名段落會整段取代） | 自動：`test_quality_gate.py::test_missing_tool_rule` | [x] |
+| AC20 | `stacks/_template/CLAUDE.stack.md` → 有 `## Quality Gate` 段落佔位，七項與 base 相同 | 自動：`test_quality_gate.py::test_stack_template_matches_base` | [x] |
 
 ### C. Verifier agent
 
 | # | 情境 → 操作 → 預期結果 | 驗證方式 | 狀態 |
 |---|---|---|---|
-| AC21 | `core/.claude/agents/verifier.md` → frontmatter `name: verifier`、`tools` 不含 `Edit`、`Write`、`MultiEdit`、`NotebookEdit` | 自動：`tests/test_agents.py::test_verifier_read_only_tools` | [ ] |
-| AC22 | 同檔 → 輸出格式含 `## Verification Summary`、`## Commands Executed`、`## Acceptance Criteria`、`## Failures`、`## Not Verified`、`## Risks` 六段 | 自動：`test_agents.py::test_verifier_output_contract` | [ ] |
-| AC23 | 同檔 → `Status` 只允許 `PASS / FAIL / BLOCKED / NOT RUN` 四種，且寫明「沒有 exit code 0 的執行證據不可標 PASS」 | 自動：`test_agents.py::test_verifier_status_rules` | [ ] |
-| AC24 | 同檔 → 明列禁止：修改檔案、執行 `--fix` 或任何自動修正、外部寫入操作 | 自動：`test_agents.py::test_verifier_restrictions` | [ ] |
-| AC25 | 產生的專案 → `.claude/agents/verifier.md` 存在 | 自動：`tests/integration/test_cli.py::test_apply_default_stack_real_templates`（REAL_FILES 加入） | [ ] |
-| AC26 | 真實 session：專案有一個失敗的測試 → 請 Claude 交給 verifier 驗證 → 回報 `Status: FAIL`，`Commands Executed` 含該測試指令與非 0 exit code，未修改任何檔案（`git status` 前後相同） | 手動：需真實 Claude Code session（記錄為 M10） | [ ] |
-| AC27 | 真實 session：Quality Gate 仍是 `<指令>` 佔位 → verifier → `Status: BLOCKED`，`Not Verified` 列出原因 | 手動：M11 | [ ] |
+| AC21 | `core/.claude/agents/verifier.md` → frontmatter `name: verifier`、`tools` 不含 `Edit`、`Write`、`MultiEdit`、`NotebookEdit` | 自動：`tests/test_agents.py::test_verifier_read_only_tools` | [x] |
+| AC22 | 同檔 → 輸出格式含 `## Verification Summary`、`## Commands Executed`、`## Acceptance Criteria`、`## Failures`、`## Not Verified`、`## Risks` 六段 | 自動：`test_agents.py::test_verifier_output_contract` | [x] |
+| AC23 | 同檔 → `Status` 只允許 `PASS / FAIL / BLOCKED / NOT RUN` 四種，且寫明「沒有 exit code 0 的執行證據不可標 PASS」 | 自動：`test_agents.py::test_verifier_status_rules` | [x] |
+| AC24 | 同檔 → 明列禁止：修改檔案、執行 `--fix` 或任何自動修正、外部寫入操作 | 自動：`test_agents.py::test_verifier_restrictions` | [x] |
+| AC25 | 產生的專案 → `.claude/agents/verifier.md` 存在 | 自動：`tests/integration/test_cli.py::test_apply_default_stack_real_templates`（REAL_FILES 加入） | [x] |
+| AC26 | 真實 session：專案有一個失敗的測試 → 請 Claude 交給 verifier 驗證 → 回報 `Status: FAIL`，`Commands Executed` 含該測試指令與非 0 exit code，未修改任何檔案（`git status` 前後相同） | 手動：需真實 Claude Code session（記錄為 M10） | 待手動（M10） |
+| AC27 | 真實 session：Quality Gate 仍是 `<指令>` 佔位 → verifier → `Status: BLOCKED`，`Not Verified` 列出原因 | 手動：M11 | 待手動（M11） |
 
 ## 設計
 
@@ -224,7 +224,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：CP6
 
 ### CP8. 整體驗收
-- [ ] 狀態
+- [x] 狀態（verify 4 PASS（3.15 與 3.9）；smoke exit 0，CLAUDE.md Quality Gate 七項皆有指令、verifier.md 存在）
 - 驗證：`uv run python scripts/verify.py verify`；`claude-starter --target $(mktemp -d)` smoke 並檢查 CLAUDE.md 的 Quality Gate 段落與 `.claude/agents/verifier.md`
 - 預期結果：verify exit 0（format-check、lint、validate-template、test 全 PASS）；smoke exit 0
 - 對應驗收條件：全部

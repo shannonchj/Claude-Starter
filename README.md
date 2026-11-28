@@ -154,6 +154,13 @@ python3 init.py <stack> ../my-project [--force]
 7. 本機測試：`python3 init.py <new-stack> <暫存資料夾>`（直接讀 repo 內的模板，不用重新安裝）
 8. 合併進 main 後，各台電腦執行 `uv tool upgrade claude-starter` 取得新模板；要發布固定版本時，更新 `src/claude_starter/__init__.py` 的 `__version__` 並打 git tag
 
+## 升級既有專案
+
+`claude-starter` 預設不覆蓋已存在的檔案，模板更新不會自動進入既有專案。需要時手動合併，例如：
+
+- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review`、`/ship`、verifier 都依賴它）
+- 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
+
 ## 開發 Starter 本身
 
 ```bash
