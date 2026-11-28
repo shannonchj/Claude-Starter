@@ -208,7 +208,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：CP4
 
 ### CP6. verifier agent
-- [ ] 狀態
+- [x] 狀態（實作前 6 failed → 實作後 6 passed；verify exit 0）
 - 修改內容：`tests/test_agents.py`（AC21–AC24）→ 新增 `core/.claude/agents/verifier.md`；`test_cli.py` REAL_FILES 加入；`test_quality_gate.py` 補 verifier 引用檢查
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 AC21–AC24 failed；實作後 exit 0

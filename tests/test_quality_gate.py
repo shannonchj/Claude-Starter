@@ -73,6 +73,7 @@ REFERENCING = [
     "core/.claude/skills/review/SKILL.md",
     "core/.claude/skills/ship/SKILL.md",
     "core/.claude/agents/test-writer.md",
+    "core/.claude/agents/verifier.md",
     "core/CLAUDE.base.md",
 ]
 

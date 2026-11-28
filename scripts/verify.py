@@ -26,6 +26,7 @@ TEMPLATE_TESTS = [
     "tests/test_template_structure.py",
     "tests/test_skill_contracts.py",
     "tests/test_quality_gate.py",
+    "tests/test_agents.py",
 ]
 ORDER = ["format-check", "lint", "validate-template", "test"]
 
