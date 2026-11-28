@@ -168,7 +168,7 @@ tools: Read, Grep, Glob, Bash
 分支：`feat/verify-command`（CP1–CP3）→ `feat/quality-gate`（CP4–CP5）→ `feat/verifier-agent`（CP6–CP7）→ CP8 於最後一個分支。
 
 ### CP1. 導入 ruff 並一次性格式化
-- [ ] 狀態
+- [x] 狀態（ruff 0.17.6；ruff check / format --check exit 0；pytest 171 passed + 5 xfailed；script 執行權限的 mode 變更落在 build commit da2e5ce）
 - 修改內容：`pyproject.toml`（ruff dev、`[tool.ruff]`）、`uv.lock`；`uv run ruff check --fix .`、`uv run ruff format .` 的結果獨立 commit；`tests/test_packaging.py::test_dev_tools`
 - 驗證：`uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
 - 預期結果：兩個 ruff 指令 exit 0；pytest 170+1 passed、5 xfailed（純格式化不改行為）
