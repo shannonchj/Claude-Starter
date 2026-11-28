@@ -133,7 +133,7 @@ TEXT = {"permission_prompt": "Claude Code 需要你的確認", "idle_prompt": "C
 分支：`feat/optional-session-hooks`。
 
 ### CP1. session_start.py
-- [ ] 狀態
+- [x] 狀態（實作前 7 failed → 12 passed；verify PASS）
 - 修改內容：`tests/hooks/test_session_start.py`（AC1–AC9）→ `core/.claude/hooks/session_start.py`
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 failed；實作後 exit 0
