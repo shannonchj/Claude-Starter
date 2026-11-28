@@ -29,8 +29,8 @@ argument-hint: "[PR 標題或補充說明]"
 5. **Stage**：只用明確路徑 `git add -- <path> ...`，不可使用 `git add .`、`git add -A`、`git add --all`、`git commit -a`。
 6. **確認 staged 內容**：`git diff --cached --stat` 與 `git diff --cached`。
    - staged 檔案與第 4 步清單不一致時停下回報。
-7. **品質檢查**：依序執行 CLAUDE.md「環境與指令」中的格式化、lint、型別檢查、測試。
-   - 有失敗時先修正，修完重跑，全部通過才繼續；修正產生的新檔案若不在第 4 步清單內，須重新列出範圍並詢問。
+7. **品質檢查**：執行 CLAUDE.md「Quality Gate」的完整驗證（Format check、Lint、型別、測試）；缺少工具或指令仍是佔位時停下回報 BLOCKED。
+   - 有失敗時先修正（需要時才執行「Lint 自動修正」），修完重跑，全部通過才繼續；修正產生的新檔案若不在第 4 步清單內，須重新列出範圍並詢問。
 8. **Commit**：`git commit`，依 Conventional Commits 撰寫英文訊息。
    - 標題 72 字元內；內文說明「為什麼」改。
    - 變更包含多個獨立主題時，拆成多個 commit。

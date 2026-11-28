@@ -1,0 +1,84 @@
+"""使用者專案的 Quality Gate 介面：Core 只放佔位，Stack 以同名段落提供指令。"""
+
+import re
+
+import pytest
+from conftest import REPO, cli
+
+BASE = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
+ITEMS = ["Format check", "Lint", "Lint 自動修正", "型別", "單元測試", "整合測試", "完整驗證"]
+BLOCKED_RULE = "缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過"
+PY_COMMANDS = re.compile(r"uv run|\bruff\b|\bmypy\b|\bpytest\b")
+
+
+def section(text, heading):
+    for h, body in cli.split_sections(text):
+        if h == f"## {heading}":
+            return "\n".join(body)
+    raise AssertionError(f"找不到段落 ## {heading}")
+
+
+def item_lines(body):
+    return {
+        m.group(1): m.group(2) for m in re.finditer(r"^- ([^：\n]+)：(.*)$", body, re.MULTILINE)
+    }
+
+
+def generated(stack="python-fastapi"):
+    stack_md = (REPO / "stacks" / stack / "CLAUDE.stack.md").read_text(encoding="utf-8")
+    return cli.merge_claude_md(BASE, stack_md)
+
+
+def test_base_has_placeholders():
+    items = item_lines(section(BASE, "Quality Gate"))
+    for item in ITEMS:
+        assert item in items, item
+        assert "<" in items[item], item
+    env = item_lines(section(BASE, "環境與指令"))
+    for removed in ("測試", "Lint", "型別"):
+        assert removed not in env, removed
+
+
+def test_stack_template_matches_base():
+    text = (REPO / "stacks" / "_template" / "CLAUDE.stack.md").read_text(encoding="utf-8")
+    assert list(item_lines(section(text, "Quality Gate"))) == ITEMS
+    env = item_lines(section(text, "環境與指令"))
+    for removed in ("測試", "Lint", "型別"):
+        assert removed not in env, removed
+
+
+def test_missing_tool_rule():
+    assert BLOCKED_RULE in section(BASE, "工作方式")
+    assert BLOCKED_RULE in generated()
+
+
+CORE_INSTRUCTION_FILES = [REPO / "core" / "CLAUDE.base.md"] + sorted(
+    p
+    for p in (REPO / "core" / ".claude").rglob("*.md")
+    if "skills" in p.parts or "agents" in p.parts
+)
+
+
+@pytest.mark.parametrize(
+    "path", CORE_INSTRUCTION_FILES, ids=lambda p: p.relative_to(REPO).as_posix()
+)
+def test_core_has_no_python_commands(path):
+    hits = [
+        line for line in path.read_text(encoding="utf-8").splitlines() if PY_COMMANDS.search(line)
+    ]
+    assert not hits, hits
+
+
+REFERENCING = [
+    "core/.claude/skills/review/SKILL.md",
+    "core/.claude/skills/ship/SKILL.md",
+    "core/.claude/agents/test-writer.md",
+    "core/CLAUDE.base.md",
+]
+
+
+@pytest.mark.parametrize("rel", REFERENCING)
+def test_references_use_quality_gate(rel):
+    text = (REPO / rel).read_text(encoding="utf-8")
+    assert "Quality Gate" in text
+    assert "「環境與指令」中的" not in text

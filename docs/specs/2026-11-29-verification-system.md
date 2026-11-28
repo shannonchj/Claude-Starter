@@ -65,7 +65,7 @@ Phase 1 建立了 pytest 與 CI，但：
 | AC16 | python-fastapi Quality Gate → 用到的工具（ruff、mypy、pytest）都已出現在 `settings.stack.json` 的 allow 規則前綴中 | 自動：`test_quality_gate.py::test_commands_allowed_by_stack_settings` | [ ] |
 | AC17 | `core/CLAUDE.base.md`、`core/.claude/skills/**`、`core/.claude/agents/**` → 不含 `uv run`、`ruff`、`mypy`、`pytest` 字串 | 自動：`test_quality_gate.py::test_core_has_no_python_commands` | [ ] |
 | AC18 | `/review`、`/ship`、test-writer、verifier、CLAUDE.base「工作方式」→ 都以「Quality Gate」引用檢查指令，不再引用「環境與指令」中的測試 / lint | 自動：`test_quality_gate.py::test_references_use_quality_gate` | [ ] |
-| AC19 | Quality Gate 段落 → 寫明「缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過」 | 自動：`test_quality_gate.py::test_missing_tool_rule` | [ ] |
+| AC19 | `core/CLAUDE.base.md`「工作方式」與套用 python-fastapi 後的 CLAUDE.md → 都含「缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過」（放在「工作方式」而非 Quality Gate 段落，因為 stack 同名段落會整段取代） | 自動：`test_quality_gate.py::test_missing_tool_rule` | [ ] |
 | AC20 | `stacks/_template/CLAUDE.stack.md` → 有 `## Quality Gate` 段落佔位，七項與 base 相同 | 自動：`test_quality_gate.py::test_stack_template_matches_base` | [ ] |
 
 ### C. Verifier agent
@@ -192,7 +192,7 @@ tools: Read, Grep, Glob, Bash
 - 依賴：CP2
 
 ### CP4. Core Quality Gate 介面
-- [ ] 狀態
+- [x] 狀態（實作前 8 failed → 實作後 15 passed；golden diff 僅新增 Quality Gate 段與工作方式兩行；CLAUDE.base 58 行；verify exit 0）
 - 修改內容：先寫 `tests/test_quality_gate.py`（AC12、AC17–AC20）→ 改 `CLAUDE.base.md`、`_template/CLAUDE.stack.md`、review / ship / plan-feature skills、test-writer；重新產生 golden 並檢查 diff
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 AC12、AC17–AC20 對應測試 failed；實作後 exit 0；`CLAUDE.base.md` ≤ 100 行

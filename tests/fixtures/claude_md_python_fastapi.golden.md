@@ -14,6 +14,15 @@
 - 執行：`uv run fastapi dev app/main.py`（本地 DB：`docker compose up -d db`）
 - Migration：產生 `uv run alembic revision --autogenerate -m "<描述>"`，套用 `uv run alembic upgrade head`
 
+## Quality Gate
+- Format check：`<format check command>`
+- Lint：`<lint command>`（只檢查，不修改）
+- Lint 自動修正：`<lint fix command>`（會修改程式碼，只在使用者同意或明確的修正流程中執行）
+- 型別：`<type check command>`
+- 單元測試：`<unit test command>`（單一：`<single test command>`）
+- 整合測試：`<integration test command>`（需要的外部資源，例如本地 DB）
+- 完整驗證：`<full verification command>`
+
 ## 目錄
 - `app/main.py`：FastAPI 進入點、router 註冊
 - `app/api/`：路由層（只做參數驗證與呼叫 service，不寫商業邏輯）
@@ -65,6 +74,7 @@
 
 ## 工作方式
 - 較大的改動先用 Plan mode 提出計畫，確認後再實作
-- 完成前要跑「環境與指令」中的測試與 lint，全部通過才算完成；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
+- 檢查指令以「Quality Gate」為唯一來源；缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過
+- 完成前要跑 Quality Gate 的完整驗證，全部通過才算完成；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
 - 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
 - 回覆使用繁體中文；程式碼、識別名稱、commit 訊息使用英文
