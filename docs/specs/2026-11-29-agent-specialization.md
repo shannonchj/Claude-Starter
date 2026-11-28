@@ -150,7 +150,7 @@
 - 依賴：CP3
 
 ### CP5. Task contract 文件
-- [ ] 狀態
+- [x] 狀態（實作前 3 failed → 3 passed；verify exit 0）
 - 修改內容：`tests/test_agent_docs.py`（AC22–AC24）→ 新增 `agent-task-contract.md`；`verify.py` TEMPLATE_TESTS 加入
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：實作前 failed；實作後 exit 0
