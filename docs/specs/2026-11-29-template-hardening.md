@@ -376,7 +376,7 @@ tests/
 - 依賴：CP1
 
 ### CP10. protect_files 測試＋fail-closed、大小寫、Grep
-- [ ] 狀態
+- [x] 狀態（修正前 10 failed（含新發現的 Windows 反斜線路徑）→ 修正後 31 passed）
 - 修改內容：`tests/hooks/test_protect_files.py` → 修 hook（`name.lower()`、parts lower、讀 `file_path` 或 `path`、malformed exit 2）→ `core/.claude/settings.json` matcher 加 `Grep` → `test_cli.py` 補 AC67 matcher assertion
 - 驗證：`uv run pytest tests/hooks/test_protect_files.py tests/integration/test_cli.py -v`
 - 預期結果：修正前 AC63、AC67、AC68 對應案例 failed；修正後全部 passed

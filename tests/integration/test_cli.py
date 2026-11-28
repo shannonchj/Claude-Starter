@@ -61,6 +61,8 @@ def test_generated_settings_valid(real_target):
     for _, h in hook_commands(settings):
         script = h["command"].split('"$CLAUDE_PROJECT_DIR"/')[1]
         assert (real_target / script).is_file(), script
+    matchers = {h["command"].rsplit("/", 1)[1]: m for m, h in hook_commands(settings)}
+    assert set(matchers["protect_files.py"].split("|")) == {"Read", "Edit", "MultiEdit", "Write", "Grep"}
 
 
 def test_generated_markdown(real_target):

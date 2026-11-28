@@ -39,7 +39,7 @@
         ]
       },
       {
-        "matcher": "Read|Edit|MultiEdit|Write",
+        "matcher": "Read|Edit|MultiEdit|Write|Grep",
         "hooks": [
           {
             "type": "command",
