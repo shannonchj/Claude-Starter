@@ -23,3 +23,5 @@
 | M16 | mcp-integrations AC15、AC17 | Documentation MCP 實際可用、env 展開行為 | tmp 專案把 `docs/integrations/mcp/examples/documentation.json` 合併進 `.mcp.json`，啟動 Claude Code 執行 `/mcp` 並詢問一個函式庫 API；再於 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不設定該變數）重啟 | context7 connected 並回傳文件；記錄未設定變數時的警告 / 行為，填入 `core/docs/integrations/mcp/setup.md`「待實測」 | [ ] |
 | M17 | mcp-integrations AC16 | GitHub read-only 無寫入工具 | 依 `github-readonly.md` 以個人 scope 設定（fine-grained read-only PAT），請 Claude 建立 issue | `/mcp` 工具清單無寫入工具，Claude 回報無法建立 | [ ] |
 | M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
+| M19 | session-notification-hooks AC22 | SessionStart 提示進入 context | 依 hooks README 在 `.claude/settings.local.json` 啟用，開新 session 直接問「目前在哪個 branch？」 | Claude 不執行工具即答出正確 branch | [ ] |
+| M20 | session-notification-hooks AC23 | macOS 系統通知 | 啟用 Notification 後讓 Claude 執行需要權限確認的工具 | 出現標題 Claude Code、內容「Claude Code 需要你的確認」的系統通知 | [ ] |

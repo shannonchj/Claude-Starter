@@ -92,3 +92,33 @@ def test_sandbox_example_is_valid_json():
     text = (REPO / "core" / "docs" / "security" / "sandbox-policy.md").read_text(encoding="utf-8")
     block = re.search(r"```json\n(.*?)```", text, re.DOTALL).group(1)
     assert json.loads(block)["sandbox"]["enabled"] is True
+
+
+HOOKS_README = REPO / "core" / ".claude" / "hooks" / "README.md"
+
+
+def _optional_hooks_example():
+    text = HOOKS_README.read_text(encoding="utf-8")
+    part = text.split("## 可選 hooks", 1)[1]
+    return json.loads(re.search(r"```json\n(.*?)```", part, re.DOTALL).group(1))
+
+
+def test_optional_hooks_example():
+    hooks = _optional_hooks_example()["hooks"]
+    assert set(hooks) == {"SessionStart", "Notification"}
+    for entries in hooks.values():
+        for entry in entries:
+            for h in entry["hooks"]:
+                script = h["command"].split('"$CLAUDE_PROJECT_DIR"/.claude/hooks/')[1]
+                assert (REPO / "core" / ".claude" / "hooks" / script).is_file(), script
+
+
+def test_optional_hooks_docs():
+    text = HOOKS_README.read_text(encoding="utf-8").split("## 可選 hooks", 1)[1]
+    for item in (
+        ".claude/settings.local.json",
+        "disableAllHooks",
+        "Windows 不支援通知",
+        "通知不含任務內容",
+    ):
+        assert item in text, item

@@ -56,6 +56,50 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - 找不到 uv / ruff → exit 0，以 `hookSpecificOutput.additionalContext` 告知 Claude 未格式化
 - 以子程序執行 ruff 不經過 Claude 的工具，不會再次觸發 hook
 
+## 可選 hooks（預設不啟用）
+
+`session_start.py` 與 `notify.py` 已複製到 `.claude/hooks/`，但**沒有註冊**在共用的 `settings.json`。需要時放進個人的 `.claude/settings.local.json`（不進 git；各層 settings 的 hooks 會合併，不會取代專案的 hooks）：
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session_start.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/notify.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Windows 上把 `python3` 改成 `python`。
+
+| Hook | 做什麼 | 不做什麼 |
+|---|---|---|
+| `session_start.py` | 輸出最多 3 行：git branch、未提交的檔案數、是否有 `docs/progress.md` | 不列檔名、不讀 progress 內容、不寫入任何檔案（git 使用 `--no-optional-locks`） |
+| `notify.py` | macOS（osascript）/ Linux（notify-send）系統通知，文字依通知類型固定 | 通知不含任務內容（不轉送 message / title）；Windows 不支援通知，靜默略過 |
+
+停用：從 `settings.local.json` 移除該段；暫時停用全部 hooks 可設 `"disableAllHooks": true`（Claude Code 無法只停用單一 hook 而保留設定）。
+
 ## 測試
 
 在 claude-starter repo 中：`uv run pytest tests/hooks -v -rx`。測試只把 JSON 餵給 hook，不執行任何被測命令。

@@ -149,7 +149,7 @@ TEXT = {"permission_prompt": "Claude Code 需要你的確認", "idle_prompt": "C
 - 依賴：CP1
 
 ### CP3. 可選啟用文件與結構檢查
-- [ ] 狀態
+- [x] 狀態（verify PASS；AC22/23 → M19/M20）
 - 修改內容：hooks README「可選 hooks」段落；`test_template_structure.py`（AC20、AC21）、`test_cli.py`（AC18、AC19）；手動 M19、M20
 - 驗證：`uv run python scripts/verify.py verify`
 - 預期結果：exit 0

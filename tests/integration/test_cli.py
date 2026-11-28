@@ -14,6 +14,8 @@ REAL_FILES = [
     ".claude/hooks/block_dangerous_bash.py",
     ".claude/hooks/protect_files.py",
     ".claude/hooks/ruff_format.py",
+    ".claude/hooks/session_start.py",
+    ".claude/hooks/notify.py",
     ".claude/skills/plan-feature/SKILL.md",
     ".claude/skills/progress/SKILL.md",
     ".claude/skills/review/SKILL.md",
@@ -92,6 +94,7 @@ def test_generated_settings_valid(real_target):
         assert rule in deny, rule
     assert "Bash(uv run alembic downgrade:*)" in deny  # stack deny 也合併進來
     assert "sandbox" not in settings  # sandbox 不預設啟用
+    assert not {"SessionStart", "Notification"} & set(settings["hooks"])  # 可選 hooks 不預設註冊
     assert (real_target / ".claude" / "hooks" / "README.md").is_file()
     assert (real_target / "docs" / "security" / "security-model.md").is_file()
 
