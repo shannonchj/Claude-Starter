@@ -336,7 +336,7 @@ tests/
 - 依賴：CP1
 
 ### CP5. inject_review_scope 測試
-- [ ] 狀態
+- [x] 狀態（6 passed（含 CRLF））
 - 修改內容：`tests/unit/test_inject_review_scope.py`；docstring 寫明只處理第一個 block
 - 驗證：`uv run pytest tests/unit/test_inject_review_scope.py -v`
 - 預期結果：5 passed

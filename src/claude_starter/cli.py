@@ -156,7 +156,11 @@ def merge_claude_md(base: str, stack: str) -> str:
 
 
 def inject_review_scope(review_md: str, scope_file: Path) -> str:
-    """用 stack 的 review-scope.txt（去掉註解與空行）取代 REVIEW.md 的 review-scope 區塊內容。"""
+    """用 stack 的 review-scope.txt（去掉註解與空行）取代 REVIEW.md 的 review-scope 區塊內容。
+
+    只處理第一個 review-scope 區塊（與 review_plan.py 讀取行為一致）；scope 檔不存在、
+    沒有有效規則或 REVIEW.md 沒有區塊時，原文回傳。
+    """
     if not scope_file.exists() or not SCOPE_BLOCK.search(review_md):
         return review_md
     rules = [
