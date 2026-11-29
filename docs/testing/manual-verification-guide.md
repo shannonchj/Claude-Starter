@@ -9,7 +9,7 @@
 | 輪次 | 項目 | 狀態 |
 |---|---|---|
 | 1 PR / CI | M8、M9、M1 | M8 ✅（修正 Windows 編碼問題後 4 job 全綠，見 `error_log/m8-pr-ci-windows-red-light.md`）；M1 ✅；M9 可略過 |
-| 2 安全規則 | M6、M5、M2、M3、M4 | M5 ✅、M6 ✅、M2 ✅、M3 ✅（依調整後的預期，見 manual-verification.md 備註）；M4 ❌ 2026-11-30 第二次重測不通過：修改範圍的回覆被當成同意（見 `error_log/m4-scope-change-treated-as-approval.md`）；skill 已修正，**需重建 tmp 專案後第三次重測** |
+| 2 安全規則 | M6、M5、M2、M3、M4 | M5 ✅、M6 ✅、M2 ✅、M3 ✅（依調整後的預期，見 manual-verification.md 備註）；M4 ✅ 2026-11-30 第三次重測通過（第二次不通過，修正 skill 後通過，見 `error_log/m4-scope-change-treated-as-approval.md`）。**第 2 輪完成** |
 | 3 Sandbox / verifier | M7、M10、M11 | 未開始 |
 | 4 觸發時機 / MCP / 可選 hooks | M12–M17、M19、M20 | 未開始 |
 | 之後 | M18（skill 回歸評估） | 修改 skill 時再做 |
