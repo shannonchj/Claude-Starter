@@ -58,3 +58,33 @@ def test_core_denies_blanket_staging():
         "Bash(git commit -am:*)",
     ):
         assert rule in deny, rule
+
+
+def _step(n):
+    """回傳 SKILL.md 第 n 步的文字（到下一個編號步驟為止）。"""
+    lines = SHIP.splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith(f"{n}. "))
+    end = next((i for i, l in enumerate(lines[start + 1 :], start + 1) if l[:1].isdigit()), None)
+    return "\n".join(lines[start:end])
+
+
+def test_ship_branch_created_only_after_authorization():
+    # M4：授權前就建立分支，屬於授權範圍外的寫入
+    before = SHIP[: SHIP.index("**列出授權範圍**")]
+    assert "git switch -c" not in before and "建立 `feat/" not in before
+    assert "git switch -c" in SHIP[SHIP.index("**列出授權範圍**") :]
+
+
+def test_ship_scope_change_requires_relisting():
+    # M4：使用者修改範圍不等於同意，必須重新列出完整範圍並再次詢問
+    step = _step(4)
+    assert "明確同意" in step
+    assert "不等於同意" in step
+    assert "重新列出完整範圍" in step
+
+
+def test_ship_commit_split_fixed_by_scope():
+    # M4：授權後自行拆成兩個 commit，與列出的範圍不一致
+    step = _step(8)
+    assert "依第 4 步列出的 commit" in step
+    assert "拆成多個 commit" not in step
