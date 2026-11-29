@@ -21,4 +21,6 @@
 | 文件 | 用途 |
 |---|---|
 | [testing/manual-verification.md](testing/manual-verification.md) | 需要真實 Claude Code session、GitHub 或 OS 環境的手動驗證項目 |
+| [testing/manual-verification-guide.md](testing/manual-verification-guide.md) | 手動驗證的前置作業、操作流程、預期結果與進度 |
+| [testing/error_log/](testing/error_log/) | 驗證失敗的紀錄與修正說明 |
 | [testing/skill-evals/](testing/skill-evals/README.md) | skill 回歸評估 scenarios 與結果紀錄 |

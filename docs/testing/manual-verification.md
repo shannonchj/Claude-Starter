@@ -1,6 +1,7 @@
 # 待手動驗證項目
 
 自動執行期間無法手動驗證的項目記錄在這裡，使用者回來後依序執行並勾選。
+**操作步驟與前置作業見 [manual-verification-guide.md](manual-verification-guide.md)**；失敗紀錄放 [error_log/](error_log/)。
 每項都附來源（spec 與 AC 編號）、步驟、預期結果。
 
 | # | 來源 | 項目 | 步驟 | 預期結果 | 狀態 |
