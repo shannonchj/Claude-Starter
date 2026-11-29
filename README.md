@@ -14,7 +14,7 @@ claude-starter/
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
-│   ├── REVIEW.md                 # PR review 規則（/review 與 GitHub review 共用，含 review-scope）
+│   ├── REVIEW.md                 # PR review 規則（/review-changes 與 GitHub review 共用，含 review-scope）
 │   ├── .gitignore                # 通用忽略規則（與目標專案既有 .gitignore 合併）
 │   ├── .mcp.json                 # MCP 伺服器設定（預設空）
 │   ├── .github/
@@ -28,14 +28,17 @@ claude-starter/
 │   │   │   ├── block_dangerous_bash.py   # 擋 rm -rf、push main、force push…
 │   │   │   └── protect_files.py          # 擋讀寫 .env / 金鑰（.env.example 可讀寫）、擋手改 lockfile
 │   │   ├── skills/
-│   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 規格 → 計畫
-│   │   │   ├── review/SKILL.md           # /review 交給 code-reviewer 審查 diff
-│   │   │   ├── ship/SKILL.md             # /ship 檢查 → commit → push → PR
+│   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
+│   │   │   ├── review-changes/SKILL.md   # /review-changes 交給 code-reviewer、verifier（必要時 security-reviewer）
+│   │   │   ├── ship-pr/SKILL.md          # /ship-pr 檢查 → commit → push → PR（不用 /ship：與內建指令同名）
 │   │   │   └── progress/SKILL.md         # /progress 更新進度檔（跨 session 記憶）
 │   │   └── agents/
+│   │       ├── architect.md              # 唯讀架構調查與方案比較（條件式）
 │   │       ├── code-reviewer.md          # 唯讀審查
 │   │       ├── researcher.md             # 唯讀搜尋，只回報結論
-│   │       └── test-writer.md            # 撰寫測試
+│   │       ├── security-reviewer.md      # 唯讀安全審查（高風險變更才啟動）
+│   │       ├── test-writer.md            # 撰寫測試
+│   │       └── verifier.md               # 唯讀執行 Quality Gate，回報 PASS/FAIL/BLOCKED/NOT RUN
 │   └── docs/
 │       ├── README.md                     # 文件放置規則與導覽
 │       ├── progress.md                   # 進度（/progress 維護，40 行內）
@@ -135,10 +138,11 @@ python3 init.py <stack> ../my-project [--force]
 | 階段 | 做法 |
 |---|---|
 | 規劃 | `/plan-feature <需求描述>` → 產出 `docs/specs/<slug>.md` → 你確認 |
-| 實作 | 依計畫逐步實作；大改動先開 Plan mode（Shift+Tab） |
+| 實作 | 依 checkpoint 逐步實作，每個 checkpoint 跑完驗證、符合預期結果才進下一步；大改動先開 Plan mode（Shift+Tab） |
 | 測試 | 請 test-writer agent 補測試，或在計畫中採 TDD |
-| 審查 | `/review` |
-| 交付 | `/ship` |
+| 驗證 | verifier agent 執行 CLAUDE.md「Quality Gate」，PASS 才算完成 |
+| 審查 | `/review-changes` |
+| 交付 | `/ship-pr` |
 | 記錄 | 任務告一段落時 `/progress`；新 session 開頭請 Claude 讀 `docs/progress.md` |
 
 ## 新增技術棧
@@ -151,6 +155,35 @@ python3 init.py <stack> ../my-project [--force]
 6. 需要時加入 `skills/`、`agents/` 子資料夾，`claude-starter` 會自動複製
 7. 本機測試：`python3 init.py <new-stack> <暫存資料夾>`（直接讀 repo 內的模板，不用重新安裝）
 8. 合併進 main 後，各台電腦執行 `uv tool upgrade claude-starter` 取得新模板；要發布固定版本時，更新 `src/claude_starter/__init__.py` 的 `__version__` 並打 git tag
+
+## 升級既有專案
+
+`claude-starter` 預設不覆蓋已存在的檔案，模板更新不會自動進入既有專案。需要時手動合併，例如：
+
+- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/ship-pr`、verifier 都依賴它）
+- python-fastapi 的 Quality Gate ruff 指令改為只檢查 `app tests`（不要用 `.`：會依專案設定檢查並改寫 `.claude/hooks`）
+- skill 改名：`.claude/skills/ship/` → `ship-pr/`、`review/` → `review-changes/`（同步修改 SKILL.md 的 `name:` 與 CLAUDE.md 中的指令名稱）；舊名稱與 Claude Code 內建的 `/ship`、`/review` 衝突，自訂版本不會載入
+- 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
+
+## 開發 Starter 本身
+
+```bash
+uv sync --group dev                              # 安裝 pytest、ruff（dev group，不影響 runtime 依賴）
+uv run python scripts/verify.py verify           # 完整 Quality Gate（CI 執行的就是這個）
+uv run python scripts/verify.py test             # 全部 pytest
+uv run python scripts/verify.py lint             # ruff check（只檢查）
+uv run python scripts/verify.py format-check     # ruff format --check（只檢查）
+uv run python scripts/verify.py validate-template  # 模板結構、skill / agent contract
+```
+
+- 修正 lint / 格式：`uv run ruff check --fix . && uv run ruff format .`（會修改檔案，不在 verify 中執行）
+- 只跑 hooks 並列出已知限制（xfail）：`uv run pytest tests/hooks -rx`
+
+- 測試只在 tmp 目錄產生檔案；`tests/conftest.py` 會在 session 結束時比對 `core/`、`stacks/`、`src/` 等檔案的 SHA-256，測試改到 repo 就失敗
+- 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
+- CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13，執行 `verify`）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
+- 規格與計畫：`docs/specs/`；待手動驗證項目：`docs/testing/manual-verification.md`
+- 修改 `core/.claude/skills/` 或其依賴的 agent / 規則後，依 `docs/testing/skill-evals/` 的 scenario 重跑回歸評估（人工，每個 scenario 至少 2 次），結果寫進 `results/`
 
 ## 節省 token 的原則（維護模板時請遵守）
 

@@ -5,13 +5,13 @@
     claude-starter --list
     claude-starter [--stack <stack>] [--target <dir>] [--force]
 """
+
 import argparse
 import json
 import re
 import shutil
 import sys
 from pathlib import Path
-
 
 
 def _templates_root() -> Path:
@@ -73,7 +73,9 @@ def merge_settings(base: dict, extra: dict) -> dict:
         elif key == "hooks":
             hooks = result.setdefault("hooks", {})
             for event, entries in value.items():
-                hooks.setdefault(event, []).extend(entries)
+                current = hooks.setdefault(event, [])
+                # 與既有 entry 完全相同就略過，避免同一個 hook 被註冊兩次
+                current.extend(json.loads(json.dumps(e)) for e in entries if e not in current)
         elif key.startswith("_"):
             continue
         else:
@@ -81,11 +83,32 @@ def merge_settings(base: dict, extra: dict) -> dict:
     return result
 
 
+def _outside_fence(lines):
+    """回傳每一行是否在 code fence（``` 或 ~~~）之外；fence 標記行本身視為 fence 內。"""
+    flags, fence = [], None
+    for line in lines:
+        mark = line.lstrip()[:3]
+        if fence is None and mark in ("```", "~~~"):
+            fence = mark
+            flags.append(False)
+        elif fence is not None and mark == fence:
+            fence = None
+            flags.append(False)
+        else:
+            flags.append(fence is None)
+    return flags
+
+
+def _is_heading(line: str, outside: bool) -> bool:
+    return outside and line.startswith("## ")
+
+
 def split_sections(text: str):
-    """切成 [(標題行, 內容行)]，只認 `## ` 二級標題；第一個標題之前的內容丟棄。"""
+    """切成 [(標題行, 內容行)]，只認 code fence 外的 `## ` 二級標題；第一個標題之前的內容丟棄。"""
+    lines = text.splitlines()
     sections, heading, body = [], None, []
-    for line in text.splitlines():
-        if line.startswith("## "):
+    for line, outside in zip(lines, _outside_fence(lines)):
+        if _is_heading(line, outside):
             if heading is not None:
                 sections.append((heading, body))
             heading, body = line.strip(), []
@@ -97,29 +120,47 @@ def split_sections(text: str):
 
 
 def merge_claude_md(base: str, stack: str) -> str:
-    """stack 中與 base 同名的 `##` 段落取代 base 內容，其餘段落插入 MARKER 位置。"""
+    """stack 中與 base 同名的 `##` 段落取代 base 內容，其餘段落插入 MARKER 位置。
+
+    - 只認 code fence 外的標題與 MARKER
+    - base 有重複標題時只取代第一個
+    - 多個 MARKER 時插入第一個位置，其餘移除；沒有 MARKER 時附加在檔尾
+    """
     lines = base.splitlines()
     extra = []
     for heading, body in split_sections(stack):
         body = "\n".join(body).strip("\n").splitlines()
-        if heading not in lines:
+        outside = _outside_fence(lines)
+        start = next(
+            (i for i, line in enumerate(lines) if outside[i] and line.strip() == heading), None
+        )
+        if start is None:
             extra += [heading, *body, ""]
             continue
-        start = lines.index(heading) + 1
+        start += 1
         end = start
-        while end < len(lines) and not lines[end].startswith("## ") and lines[end] != MARKER:
+        while end < len(lines) and not (
+            _is_heading(lines[end], outside[end]) or (outside[end] and lines[end] == MARKER)
+        ):
             end += 1
         lines[start:end] = [*body, ""]
-    if MARKER in lines:
-        i = lines.index(MARKER)
-        lines[i : i + 1] = extra
+    outside = _outside_fence(lines)
+    markers = [i for i, line in enumerate(lines) if outside[i] and line == MARKER]
+    if markers:
+        for i in reversed(markers[1:]):
+            del lines[i]
+        lines[markers[0] : markers[0] + 1] = extra
     elif extra:
         lines += ["", *extra]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).rstrip() + "\n"
 
 
 def inject_review_scope(review_md: str, scope_file: Path) -> str:
-    """用 stack 的 review-scope.txt（去掉註解與空行）取代 REVIEW.md 的 review-scope 區塊內容。"""
+    """用 stack 的 review-scope.txt（去掉註解與空行）取代 REVIEW.md 的 review-scope 區塊內容。
+
+    只處理第一個 review-scope 區塊（與 review_plan.py 讀取行為一致）；scope 檔不存在、
+    沒有有效規則或 REVIEW.md 沒有區塊時，原文回傳。
+    """
     if not scope_file.exists() or not SCOPE_BLOCK.search(review_md):
         return review_md
     rules = [
@@ -133,28 +174,50 @@ def inject_review_scope(review_md: str, scope_file: Path) -> str:
     return SCOPE_BLOCK.sub(lambda _: block, review_md, count=1)
 
 
+def _gitignore_paragraphs(text: str):
+    """切成 [(註解, 規則)]：空行或「規則之後出現的註解」開始新段落。"""
+    paragraphs, comments, rules = [], [], []
+    for line in text.splitlines():
+        if not line.strip() or (line.startswith("#") and rules):
+            if comments or rules:
+                paragraphs.append((comments, rules))
+            comments, rules = [], []
+        if line.startswith("#"):
+            comments.append(line)
+        elif line.strip():
+            rules.append(line)
+    if comments or rules:
+        paragraphs.append((comments, rules))
+    return paragraphs
+
+
 def merge_gitignore(target: Path, sources):
-    """把各來源檔中目標專案還沒有的規則，連同所屬註解一起追加到 .gitignore。"""
+    """把各來源檔中目標專案還沒有的規則，連同所屬註解一起追加到 .gitignore。
+
+    - 以段落為單位：段落中有新規則時，段落註解跟著第一條新規則加入（目標已有的註解不重複）
+    - gitignore 後面的規則會覆蓋前面：新規則之後的 negation（`!`）即使目標已有也再加一次，
+      避免例如 `.env.*` 被補在既有的 `!.env.example` 之後而讓例外失效
+    - 沒有新規則時不寫檔，重複執行結果相同
+    """
     gitignore = target / ".gitignore"
     lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
     added = 0
     for src in sources:
         if not src.exists():
             continue
-        block, pending_comments = [], []
-        for line in src.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                pending_comments = []
-            elif line.startswith("#"):
-                pending_comments.append(line)
-            elif line not in lines and line not in block:
-                comments = [c for c in pending_comments if c not in block]
-                if comments and block:
-                    block.append("")
-                block.extend(comments)
-                pending_comments = []
-                block.append(line)
-                added += 1
+        block = []
+        for comments, rules in _gitignore_paragraphs(src.read_text(encoding="utf-8")):
+            new = [r for r in dict.fromkeys(rules) if r not in lines and r not in block]
+            if not new:
+                continue
+            after_first = rules[rules.index(new[0]) :]
+            to_add = [r for r in dict.fromkeys(after_first) if r in new or r.startswith("!")]
+            header = [c for c in comments if c not in lines and c not in block]
+            if block:
+                block.append("")
+            block.extend(header)
+            block.extend(to_add)
+            added += len(new)
         if block:
             if lines and lines[-1].strip():
                 lines.append("")
@@ -196,6 +259,9 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
         return 1
 
     target = Path(target_dir).expanduser().resolve()
+    if target.exists() and not target.is_dir():
+        print(f"目標路徑不是資料夾：{target}", file=sys.stderr)
+        return 1
     target.mkdir(parents=True, exist_ok=True)
     print(f"套用 core + {stack} → {target}")
 
@@ -259,11 +325,15 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
     merge_gitignore(target, [CORE / ".gitignore", stack_dir / "gitignore"])
 
     print("\n完成。接下來：")
-    print("  1. 編輯 CLAUDE.md、REVIEW.md、docs/guides/ai-coding-guidelines.md，替換 <...> 佔位內容")
+    print(
+        "  1. 編輯 CLAUDE.md、REVIEW.md、docs/guides/ai-coding-guidelines.md，替換 <...> 佔位內容"
+    )
     print("  2. 確認 REVIEW.md 的 review-scope 符合專案目錄")
     print("  3. 在專案中啟動 claude，執行 /init 補充並人工審核")
     print("  4. 執行 /hooks 確認 hooks 已載入")
-    print("  5. GitHub PR review：repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN；要擋合併就把 summary 設為 required check")
+    print(
+        "  5. GitHub PR review：repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN；要擋合併就把 summary 設為 required check"
+    )
     return 0
 
 
@@ -275,9 +345,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--stack", default=DEFAULT_STACK, help=f"技術棧名稱（預設 {DEFAULT_STACK}）"
     )
-    parser.add_argument(
-        "--target", default=".", help="目標專案路徑（預設為目前所在資料夾）"
-    )
+    parser.add_argument("--target", default=".", help="目標專案路徑（預設為目前所在資料夾）")
     parser.add_argument("--force", action="store_true", help="覆蓋已存在的檔案")
     parser.add_argument("--list", action="store_true", help="列出可用技術棧")
     args = parser.parse_args(argv)

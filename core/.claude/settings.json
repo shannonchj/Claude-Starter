@@ -24,7 +24,12 @@
       "Read(./.env.production)",
       "Read(./**/*.pem)",
       "Read(./**/*.key)",
-      "Read(./secrets/**)"
+      "Read(./secrets/**)",
+      "Bash(git add -A)",
+      "Bash(git add .)",
+      "Bash(git add --all)",
+      "Bash(git commit -a:*)",
+      "Bash(git commit -am:*)"
     ]
   },
   "hooks": {
@@ -39,7 +44,7 @@
         ]
       },
       {
-        "matcher": "Read|Edit|MultiEdit|Write",
+        "matcher": "Read|Edit|MultiEdit|Write|Grep",
         "hooks": [
           {
             "type": "command",

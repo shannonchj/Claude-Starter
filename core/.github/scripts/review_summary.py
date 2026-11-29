@@ -83,11 +83,7 @@ def merge(
             for p in structured.get("partial", [])
             if p.get("path") in assigned
         }
-        reviewed = {
-            p
-            for p in structured.get("reviewed", [])
-            if p in assigned and p not in partial
-        }
+        reviewed = {p for p in structured.get("reviewed", []) if p in assigned and p not in partial}
         for path in assigned:
             if path in reviewed:
                 merged.reviewed.append(path)
@@ -125,9 +121,7 @@ def usage_line(u: dict[str, object]) -> str:
     if u.get("turns") is None and u.get("cost_usd") is None:
         return head + "沒有用量資料"
     turns = u.get("turns", "?")
-    cost = (
-        f"${float(u['cost_usd']):.3f}" if u.get("cost_usd") is not None else "花費不明"
-    )
+    cost = f"${float(u['cost_usd']):.3f}" if u.get("cost_usd") is not None else "花費不明"
     subtype = f"（{u['subtype']}）" if u.get("subtype") not in (None, "success") else ""
     return f"{head}{turns} turns，{cost}{subtype}"
 
@@ -146,9 +140,7 @@ def render_summary(
     label: str,
     head_sha: str,
 ) -> str:
-    counts = {
-        s: sum(1 for f in merged.findings if f.severity == s) for s in SEVERITY_LABEL
-    }
+    counts = {s: sum(1 for f in merged.findings if f.severity == s) for s in SEVERITY_LABEL}
     lines = [
         SUMMARY_MARKER,
         f"## Claude review 第 {round_no} 輪",
@@ -164,20 +156,14 @@ def render_summary(
     else:
         lines.append("本輪沒有發現問題。")
     if merged.dropped_nits:
-        lines.append(
-            f"- 另有 {merged.dropped_nits} 個 Nit 超過每輪上限 {NIT_CAP} 個，未列出"
-        )
+        lines.append(f"- 另有 {merged.dropped_nits} 個 Nit 超過每輪上限 {NIT_CAP} 個，未列出")
     if unposted:
         lines += ["", "以下問題無法留在對應行（行號不在 diff 範圍內），完整內容："]
         lines += [f"- `{f.path}:{f.line}` {comment_body(f)}" for f in unposted]
     if merged.notes:
         lines += ["", "觀察："] + [f"- {n}" for n in merged.notes]
 
-    mode = (
-        "增量（自上一輪之後的變更與先前未審檔案）"
-        if plan["mode"] == "incremental"
-        else "完整"
-    )
+    mode = "增量（自上一輪之後的變更與先前未審檔案）" if plan["mode"] == "incremental" else "完整"
     lines += [
         "",
         f"範圍：{mode}",
@@ -200,9 +186,7 @@ def render_summary(
         lines += ["", "<details><summary>用量</summary>", ""]
         lines += [usage_line(u) for u in merged.usage]
         missing = sum(1 for u in merged.usage if u.get("cost_usd") is None)
-        total = sum(
-            float(u["cost_usd"]) for u in merged.usage if u.get("cost_usd") is not None
-        )
+        total = sum(float(u["cost_usd"]) for u in merged.usage if u.get("cost_usd") is not None)
         lines.append(
             f"- 合計：${total:.3f}"
             + (f"（{missing} 個分片沒有用量資料，未計入）" if missing else "")
@@ -251,9 +235,7 @@ def gh_post_inline(repo: str, pr: int, head_sha: str) -> Callable[[Finding], boo
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(
-        level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr
-    )
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument(
@@ -272,22 +254,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--out", type=Path, required=True, help="where to write the summary markdown"
     )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="do not post inline comments"
-    )
+    parser.add_argument("--dry-run", action="store_true", help="do not post inline comments")
     args = parser.parse_args(argv)
 
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
-    results = {
-        s["id"]: load_shard_result(args.results_dir / s["id"]) for s in plan["shards"]
-    }
+    results = {s["id"]: load_shard_result(args.results_dir / s["id"]) for s in plan["shards"]}
     merged = merge(plan, results)
 
-    post = (
-        (lambda f: False)
-        if args.dry_run
-        else gh_post_inline(args.repo, args.pr, args.head_sha)
-    )
+    post = (lambda f: False) if args.dry_run else gh_post_inline(args.repo, args.pr, args.head_sha)
     unposted = [f for f in merged.findings if not post(f)]
 
     args.out.write_text(

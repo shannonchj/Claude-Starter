@@ -14,4 +14,5 @@
 
 ## Git
 - Commit 訊息遵循 Conventional Commits
-- 不要自動 push，除非我明確要求或使用 /ship
+- 不要自動 commit / push，除非我明確要求
+- `/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
