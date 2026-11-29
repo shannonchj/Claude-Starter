@@ -18,6 +18,14 @@ from pathlib import Path
 GIT_TIMEOUT = 5
 
 
+def use_utf8_stdout():
+    """PYTHONIOENCODING 會蓋過 -X utf8；stdout 不是 UTF-8 時印中文會 crash。"""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+
 def git(project: Path, *args):
     if shutil.which("git") is None:
         return None
@@ -36,6 +44,7 @@ def git(project: Path, *args):
 
 
 def main():
+    use_utf8_stdout()
     try:
         json.load(sys.stdin)
     except (json.JSONDecodeError, UnicodeDecodeError):

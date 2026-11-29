@@ -72,7 +72,17 @@ def run(task):
     return status
 
 
+def use_utf8_stdio():
+    """Windows 上 stdout 導向 pipe（例如 CI）時預設是 cp1252，印中文會丟 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv=None):
+    use_utf8_stdio()
     parser = argparse.ArgumentParser(prog="verify.py", description="claude-starter Quality Gate")
     parser.add_argument(
         "task", choices=["test", "lint", "format-check", "validate-template", "verify"]

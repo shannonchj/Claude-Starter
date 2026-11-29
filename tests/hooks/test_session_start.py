@@ -113,3 +113,10 @@ def test_source_does_not_read_progress():
     assert "open(" not in source
     assert "read_text" not in source
     assert "write_" not in source
+
+
+def test_non_utf8_stdio(repo):
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(repo), PYTHONIOENCODING="cp1252")
+    r = run_hook(HOOK, PAYLOAD, env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Traceback" not in r.stderr

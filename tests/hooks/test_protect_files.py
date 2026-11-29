@@ -80,3 +80,12 @@ def test_malformed_fails_closed(payload):
 
 def test_missing_path_allowed():
     assert run_hook(HOOK, {"tool_name": "Read", "tool_input": {}}).returncode == 0
+
+
+def test_blocks_even_with_non_utf8_stdio():
+    import os
+
+    env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    r = run_hook(HOOK, {"tool_name": "Read", "tool_input": {"file_path": ".env"}}, env=env)
+    assert r.returncode == 2, r.stderr
+    assert "已阻擋" in r.stderr  # 訊息保持可讀

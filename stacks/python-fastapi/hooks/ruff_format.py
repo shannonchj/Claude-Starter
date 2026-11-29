@@ -17,6 +17,14 @@ import sys
 SUFFIXES = (".py", ".pyi")
 
 
+def use_utf8_stdout():
+    """PYTHONIOENCODING 會蓋過 -X utf8；stdout 不是 UTF-8 時印中文會 crash。"""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+
 def timeout_seconds() -> float:
     try:
         return float(os.environ.get("CLAUDE_STARTER_RUFF_TIMEOUT", "30"))
@@ -30,6 +38,7 @@ def report(message: str):
 
 
 def main():
+    use_utf8_stdout()
     try:
         data = json.load(sys.stdin)
     except (json.JSONDecodeError, UnicodeDecodeError):

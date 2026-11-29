@@ -102,3 +102,13 @@ def test_malformed_input_fails_closed(payload):
 
 def test_empty_command_allowed():
     assert bash("").returncode == 0
+
+
+def test_blocks_even_with_non_utf8_stdio():
+    """PYTHONIOENCODING 會蓋過 -X utf8；印中文訊息時 crash 會變成 exit 1（等同放行）。"""
+    import os
+
+    env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    r = run_hook(HOOK, {"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}, env=env)
+    assert r.returncode == 2, r.stderr
+    assert "已阻擋" in r.stderr  # 訊息保持可讀

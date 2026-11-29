@@ -94,3 +94,9 @@ def test_malformed_input_is_noop(env, payload):
     r = run_hook(HOOK, payload, env=real_env)
     assert r.returncode == 0
     assert calls(env) == []
+
+
+def test_tool_missing_with_non_utf8_stdio(env):
+    r = run(env, "a.py", PYTHONIOENCODING="cp1252")
+    assert r.returncode == 0, r.stderr
+    assert "Traceback" not in r.stderr

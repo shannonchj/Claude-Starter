@@ -27,6 +27,15 @@ RULES = [
 ]
 
 
+def use_utf8_stdio():
+    """PYTHONIOENCODING 會蓋過 -X utf8；確保阻擋原因以可讀的 UTF-8 回饋給 Claude。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+
+
 def fail_closed(detail):
     print(
         f"已阻擋：無法解析 hook 輸入（{detail}）。若 Claude Code 更新了 hook 格式，"
@@ -37,6 +46,7 @@ def fail_closed(detail):
 
 
 def main():
+    use_utf8_stdio()
     try:
         data = json.load(sys.stdin)
     except (json.JSONDecodeError, UnicodeDecodeError):

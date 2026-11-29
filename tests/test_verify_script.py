@@ -105,3 +105,20 @@ def test_readme_lists_tasks():
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     for task in ("verify", "test", "lint", "format-check", "validate-template"):
         assert f"uv run python scripts/verify.py {task}" in readme, task
+
+
+def test_non_utf8_stdout_does_not_crash(mini_repo):
+    """Windows 上 stdout 導向 pipe 時預設為 cp1252（M8 CI 失敗原因）。"""
+    env = dict(os.environ, VERIFY_SKIP="test,validate-template", VERIFY_ROOT=str(mini_repo))
+    env["PYTHONIOENCODING"] = "cp1252"
+    env.pop("PYTHONUTF8", None)
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT), "verify"],
+        capture_output=True,
+        env=env,
+        timeout=300,
+        check=False,
+    )
+    out = r.stdout.decode("utf-8", errors="replace")
+    assert r.returncode == 0, out + r.stderr.decode("utf-8", errors="replace")
+    assert "== 摘要 ==" in out
