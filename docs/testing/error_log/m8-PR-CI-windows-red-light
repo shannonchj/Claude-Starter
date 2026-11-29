@@ -50,4 +50,4 @@ UnicodeEncodeError: 'charmap' codec can't encode characters in position 5-6: cha
 
 ## 結果
 
-- 修正後的 CI run：（push 後填入）
+- 修正後的 CI run：https://github.com/shannonchj/Claude-Starter/actions/runs/46258616311（commit `a8c2046`），4 個 job 全部 success

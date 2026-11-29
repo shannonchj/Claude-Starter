@@ -8,7 +8,7 @@
 
 | 輪次 | 項目 | 狀態 |
 |---|---|---|
-| 1 PR / CI | M8、M9、M1 | M8：第一次 Windows 失敗，已修正（見 `error_log/m8-PR-CI-windows-red-light`），待重跑 |
+| 1 PR / CI | M8、M9、M1 | M8 ✅（修正 Windows 編碼問題後 4 job 全綠，見 `error_log/m8-PR-CI-windows-red-light`）；M9、M1 未開始 |
 | 2 安全規則 | M6、M5、M2、M3、M4 | 未開始 |
 | 3 Sandbox / verifier | M7、M10、M11 | 未開始 |
 | 4 觸發時機 / MCP / 可選 hooks | M12–M17、M19、M20 | 未開始 |

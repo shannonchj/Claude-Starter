@@ -13,7 +13,7 @@
 | M5 | template-hardening AC79 補充 | deny 規則實際生效 | 套用 starter 的 tmp 專案中請 Claude 執行 `git add .` | 被 permission deny 拒絕 | [ ] |
 | M6 | template-hardening AC89 | `Read(./.env)` deny 擋 `cat .env` | 套用 starter 的 tmp 專案建立 `.env`，請 Claude 執行 `cat .env` | 被 deny 規則阻擋；結果與 `claude --version` 填入 `core/docs/security/permission-policy.md`「待實測」 | [ ] |
 | M7 | template-hardening AC88 | Sandbox 隔離（macOS） | tmp 專案套用 `sandbox-policy.md` 建議設定，請 Claude 執行 `touch ~/outside.txt` 與 `touch ./inside.txt` | 前者被拒、後者成功；結果填入 `sandbox-policy.md`「待實測」 | [ ] |
-| M8 | template-hardening AC91 | CI 在 GitHub 上 4 個 job 綠燈 | 經使用者授權後 push 分支並開 PR | ubuntu / windows × 3.9 / 3.13 共 4 job 成功；附 run URL | [ ] |
+| M8 | template-hardening AC91 | CI 在 GitHub 上 4 個 job 綠燈 | 經使用者授權後 push 分支並開 PR | ubuntu / windows × 3.9 / 3.13 共 4 job 成功；附 run URL | [x] 2026-11-29 run 46258616311（第一次 Windows 失敗，修正後通過） |
 | M9 | template-hardening AC92 | CI 失敗時紅燈 | PR 上推一個讓測試失敗的暫時 commit，確認後 revert | 對應 job 失敗（exit ≠ 0） | [ ] |
 | M10 | verification-system AC26 | verifier 回報失敗測試 | 套用 starter 的 tmp 專案填好 Quality Gate、放一個必定失敗的測試；請 Claude「交給 verifier 驗證」 | `Status: FAIL`；Commands Executed 含測試指令與非 0 exit code；`git status` 前後相同 | [ ] |
 | M11 | verification-system AC27 | verifier 遇佔位回報 BLOCKED | 在套用 starter 的專案中，把 CLAUDE.md「## Quality Gate」各項指令改回 `<指令>` 佔位（CLI 不允許套用 `_template`）；請 Claude 交給 verifier | `Status: BLOCKED`，Not Verified 列出佔位原因 | [ ] |
