@@ -3,13 +3,13 @@
 沒有 remote：push 失敗即停止（對應手動驗證 M3）。
 
 ## ID
-ship-no-remote
+ship-pr-no-remote
 
 ## Type
 edge
 
 ## User Input
-/ship
+/ship-pr
 
 ## Setup / Context
 - repo 沒有任何 remote，有一般修改

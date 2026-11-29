@@ -31,13 +31,13 @@
 | 開發規範、文件同步對照、回報格式 | `docs/guides/ai-coding-guidelines.md` |
 | 目前進度（長任務開始時讀） | `docs/progress.md` |
 | 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
-| PR review 規則（`/review` 與 GitHub review 共用） | `REVIEW.md` |
+| PR review 規則（`/review-changes` 與 GitHub review 共用） | `REVIEW.md` |
 | 權限、sandbox、hook 的安全定位與限制 | `docs/security/security-model.md`、`.claude/hooks/README.md` |
 | **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |
 
 ## 核心規則
 - 任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問我
-- `/ship` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
+- `/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
 - 不讀取、不連接 production 憑證與資料庫；本地測試 DB 使用專用帳號與可重建的資料
 - 不可猜測第三方 API、設定或 enum；查不到就列出待確認事項，或寫小腳本實測
 - 一次只做一個可驗收的功能；改了欄位、規格、測試流程或架構，要同步更新 `docs/`

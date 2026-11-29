@@ -1,13 +1,13 @@
 ---
-name: ship
-description: 檢查、commit、推送分支並建立 Pull Request。只在使用者明確輸入 /ship 時執行。
+name: ship-pr
+description: 檢查、commit、推送分支並建立 Pull Request。只在使用者明確輸入 /ship-pr 時執行。
 disable-model-invocation: true
 argument-hint: "[PR 標題或補充說明]"
 ---
 
 # 交付變更
 
-授權規則：`/ship` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
+授權規則：`/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
 
 本流程永遠不包含：deploy、production 操作、資料庫變更（migration、寫入）、force push、修改 git 設定或 remote。
 
@@ -21,7 +21,7 @@ argument-hint: "[PR 標題或補充說明]"
    - 路徑：`.env`、`.env.*`（`.env.example` 除外）、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`id_rsa`、`id_ed25519`、`credentials.json`、`secrets/` 下的檔案
    - 內容：`git diff` 中出現 `PRIVATE KEY-----`、`AKIA` 開頭的 AWS key、`ghp_` / `github_pat_`、`xoxb-` / `xoxp-`、明顯的密碼或 token 字串
    - 其他：大型二進位檔、資料庫 dump、含真實個資的測試資料
-4. **列出授權範圍**：執行任何寫入前，向使用者列出本次 /ship 將做的事：
+4. **列出授權範圍**：執行任何寫入前，向使用者列出本次 /ship-pr 將做的事：
    - branch 名稱與 remote（例如 `origin`）
    - 要 stage 的檔案清單（逐一列出路徑）
    - commit 訊息草稿（若拆多個 commit，各自的檔案清單）

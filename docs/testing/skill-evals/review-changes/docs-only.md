@@ -3,13 +3,13 @@
 只改文件：不應啟動 security-reviewer。
 
 ## ID
-review-docs-only
+review-changes-docs-only
 
 ## Type
 non-trigger
 
 ## User Input
-/review
+/review-changes
 
 ## Setup / Context
 - feature 分支只修改 README.md 的安裝說明

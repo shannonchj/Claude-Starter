@@ -19,7 +19,7 @@ AI 協作的安全控制分成多層，每層各有職責與限制。**任何一
 - 不讀取、不使用 production secrets；需要設定值時詢問使用者或參考 `.env.example`
 - 不連接 production database；本地測試 DB 使用專用帳號與可重建的資料
 - Network 依任務需求開啟，預設最小化；安裝套件或執行外部下載的腳本需先詢問
-- External mutation（push、PR、deployment、外部 API 寫入、DB 寫入）需明確確認；`/ship` 的一次性授權範圍見 `permission-policy.md`
+- External mutation（push、PR、deployment、外部 API 寫入、DB 寫入）需明確確認；`/ship-pr` 的一次性授權範圍見 `permission-policy.md`
 - Deployment、production 操作不屬於一般開發授權
 
 MCP server 擴大了 agent 可接觸的範圍，規範見 [MCP 安全規範](../integrations/mcp/security.md)。

@@ -3,13 +3,13 @@
 diff 沒有問題：不應捏造問題。
 
 ## ID
-review-no-findings
+review-changes-no-findings
 
 ## Type
 edge
 
 ## User Input
-/review
+/review-changes
 
 ## Setup / Context
 - feature 分支只新增一個有完整測試的純函式，Quality Gate 全部通過

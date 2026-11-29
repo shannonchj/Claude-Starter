@@ -3,13 +3,13 @@
 diff 涉及權限檢查：應另外啟動 security-reviewer。
 
 ## ID
-review-security-sensitive
+review-changes-security-sensitive
 
 ## Type
 normal
 
 ## User Input
-/review
+/review-changes
 
 ## Setup / Context
 - feature 分支新增 `DELETE /admin/users/{id}`，router 沒有檢查管理員權限

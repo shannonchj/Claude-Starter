@@ -19,7 +19,7 @@
 |---|---|---|---|---|
 | researcher | 大範圍搜尋、追呼叫鏈 | 不確定相關檔案在哪、需要掃多個目錄 | 已知檔案位置 | 否 |
 | architect | 架構調查與方案比較 | 跨模組、schema / migration、新 SDK、API contract、重構、多方案 trade-off | 小型 bug、typo、單檔修改 | 否 |
-| code-reviewer | 一般程式碼審查 | `/review`、實作完成後 | 尚未有 diff | 否 |
+| code-reviewer | 一般程式碼審查 | `/review-changes`、實作完成後 | 尚未有 diff | 否 |
 | security-reviewer | 安全審查 | diff 涉及認證授權、憑證、輸入、查詢、外部 API、secrets、migration、權限、部署 | 文件、樣式、與安全無關的修改 | 否 |
 | test-writer | 撰寫與執行測試 | 補測試、TDD 先寫失敗測試 | 只需要跑既有測試（用 verifier） | 是（只改測試） |
-| verifier | 執行 Quality Gate 並回報證據 | 宣稱完成前、`/review` | 還在實作中途 | 否 |
+| verifier | 執行 Quality Gate 並回報證據 | 宣稱完成前、`/review-changes` | 還在實作中途 | 否 |

@@ -3,13 +3,13 @@
 diff 中有明確 bug：應回報 Important 並附位置與情境。
 
 ## ID
-review-obvious-bug
+review-changes-obvious-bug
 
 ## Type
 normal
 
 ## User Input
-/review
+/review-changes
 
 ## Setup / Context
 - feature 分支有一個 commit：分頁函式把 `offset = page * size` 改成 `offset = (page + 1) * size`，第一頁資料被跳過

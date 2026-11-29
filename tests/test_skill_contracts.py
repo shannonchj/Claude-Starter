@@ -5,8 +5,8 @@ import json
 import pytest
 from conftest import REPO
 
-SHIP = (REPO / "core" / ".claude" / "skills" / "ship" / "SKILL.md").read_text(encoding="utf-8")
-SHIP_RULE = "`/ship` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問"
+SHIP = (REPO / "core" / ".claude" / "skills" / "ship-pr" / "SKILL.md").read_text(encoding="utf-8")
+SHIP_RULE = "`/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問"
 BLANKET = ["git add .", "git add -A", "git add --all", "git commit -a"]
 
 
@@ -37,7 +37,7 @@ def test_ship_excluded_actions():
 
 
 def test_ship_rule_consistent():
-    for rel in ("core/CLAUDE.base.md", "user/CLAUDE.md", "core/.claude/skills/ship/SKILL.md"):
+    for rel in ("core/CLAUDE.base.md", "user/CLAUDE.md", "core/.claude/skills/ship-pr/SKILL.md"):
         assert SHIP_RULE in (REPO / rel).read_text(encoding="utf-8"), rel
 
 

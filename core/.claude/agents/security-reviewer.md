@@ -21,7 +21,7 @@ Bash 只用於 `git diff`、`git log`、`git show` 取得變更範圍，不執�
 - reviewer 判定涉及安全風險的其他變更
 
 ## 與 code-reviewer 的分工
-只審安全類別，不重複回報一般正確性與風格問題。code-reviewer 仍做基本安全檢查；兩者回報同一問題時，`/review` 只保留一筆，以本 agent 的 Severity 為準。
+只審安全類別，不重複回報一般正確性與風格問題。code-reviewer 仍做基本安全檢查；兩者回報同一問題時，`/review-changes` 只保留一筆，以本 agent 的 Severity 為準。
 
 ## 檢查項目
 - Authentication 與 authorization 邊界：每個入口是否檢查身分與權限

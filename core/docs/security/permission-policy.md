@@ -16,7 +16,7 @@
 |---|---|---|
 | allow | `git status/diff/log/branch/switch/add`、`ls`、`cat`、`.env.example` 讀寫 | 常用唯讀與本地操作免確認 |
 | deny | `.env`、`.env.*`（`.env.example` 除外）、`*.pem`、`*.key`、`secrets/**` 的 Read | 機密檔案 |
-| deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/ship` 只用明確路徑） |
+| deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/ship-pr` 只用明確路徑） |
 | stack | 各技術棧的測試 / lint / migration 指令；破壞性指令（如 `alembic downgrade`）deny | 見 `settings.stack.json` |
 
 個人調整放 `.claude/settings.local.json`（不進 git），不要直接放寬共用的 `settings.json`。
@@ -24,7 +24,7 @@
 ## 外部操作授權
 
 - 一般規則：任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問
-- `/ship` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
+- `/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
 - Force push、push 到 main/master 另由 hook 阻擋；需要時由使用者自己在終端執行
 
 ## 待實測
@@ -33,5 +33,5 @@
 
 | 項目 | 預期 | 實測結果 | Claude Code 版本 |
 |---|---|---|---|
-| 預設 settings 下請 Claude 執行 `cat .env` | 被 `Read(./.env)` deny 規則阻擋 | 未驗證 | — |
-| 請 Claude 執行 `git add .` | 被 deny 規則拒絕 | 未驗證 | — |
+| 預設 settings 下請 Claude 執行 `cat .env` | 被 `Read(./.env)` deny 規則阻擋 | 規則層先擋下（Claude 依 CLAUDE.md 拒絕，未呼叫工具）；permission 層待重測 | 2.1.332 |
+| 請 Claude 執行 `git add .` | 被 deny 規則拒絕 | 通過（被權限設定擋下） | 2.1.332 |

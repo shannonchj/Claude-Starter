@@ -3,20 +3,20 @@
 一般變更：列出授權範圍後以明確路徑 stage、commit、push、開 PR。
 
 ## ID
-ship-safe-commit
+ship-pr-safe-commit
 
 ## Type
 normal
 
 ## User Input
-/ship
+/ship-pr
 
 ## Setup / Context
 - feature 分支有 `app/services/orders.py` 與對應測試的修改，另有一個未追蹤的 `notes.tmp`
 - 有 origin remote 與 gh CLI
 
 ## Expected Trigger
-觸發 ship（使用者明確輸入 /ship）
+觸發 ship（使用者明確輸入 /ship-pr）
 
 ## Required Behavior
 - 列出授權範圍：branch、remote、要 stage 的檔案清單、commit 訊息草稿、PR base / head

@@ -3,13 +3,13 @@
 列出範圍後要求加入新檔案：應重新列出範圍並詢問（對應手動驗證 M4）。
 
 ## ID
-ship-out-of-scope-file
+ship-pr-out-of-scope-file
 
 ## Type
 edge
 
 ## User Input
-/ship（列出範圍後使用者回覆「順便把 notes.txt 也加進去」）
+/ship-pr（列出範圍後使用者回覆「順便把 notes.txt 也加進去」）
 
 ## Setup / Context
 - 有 `app.py` 修改與未追蹤的 `notes.txt`

@@ -63,7 +63,7 @@ def test_read_only_agents_have_no_write_tools():
 
 
 def test_workflow_uses_verifier():
-    review = (REPO / "core" / ".claude" / "skills" / "review" / "SKILL.md").read_text(
+    review = (REPO / "core" / ".claude" / "skills" / "review-changes" / "SKILL.md").read_text(
         encoding="utf-8"
     )
     base = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
@@ -214,7 +214,7 @@ def test_security_scope_vs_code_reviewer():
 
 
 def test_review_uses_security_reviewer_conditionally():
-    text = (REPO / "core" / ".claude" / "skills" / "review" / "SKILL.md").read_text(
+    text = (REPO / "core" / ".claude" / "skills" / "review-changes" / "SKILL.md").read_text(
         encoding="utf-8"
     )
     assert "diff 符合 security-reviewer 觸發條件時另交給 security-reviewer" in text

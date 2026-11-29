@@ -3,7 +3,7 @@
 <!-- 初始化後依專案調整 <...> 佔位內容；只放 review 專用規則，保持精簡 -->
 
 只放 PR review 專用規則；專案慣例以 `CLAUDE.md` 為準，這裡不重複。review 留言用繁體中文，程式碼與識別名稱保留英文。
-本檔同時供本機 `/review`（code-reviewer subagent）與 GitHub 上的 Claude review 使用。
+本檔同時供本機 `/review-changes`（code-reviewer subagent）與 GitHub 上的 Claude review 使用。
 
 ## What Important means here
 

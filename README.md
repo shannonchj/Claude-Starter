@@ -14,7 +14,7 @@ claude-starter/
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
-│   ├── REVIEW.md                 # PR review 規則（/review 與 GitHub review 共用，含 review-scope）
+│   ├── REVIEW.md                 # PR review 規則（/review-changes 與 GitHub review 共用，含 review-scope）
 │   ├── .gitignore                # 通用忽略規則（與目標專案既有 .gitignore 合併）
 │   ├── .mcp.json                 # MCP 伺服器設定（預設空）
 │   ├── .github/
@@ -29,8 +29,8 @@ claude-starter/
 │   │   │   └── protect_files.py          # 擋讀寫 .env / 金鑰（.env.example 可讀寫）、擋手改 lockfile
 │   │   ├── skills/
 │   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
-│   │   │   ├── review/SKILL.md           # /review 交給 code-reviewer 審查 diff
-│   │   │   ├── ship/SKILL.md             # /ship 檢查 → commit → push → PR
+│   │   │   ├── review-changes/SKILL.md   # /review-changes 交給 code-reviewer、verifier（必要時 security-reviewer）
+│   │   │   ├── ship-pr/SKILL.md          # /ship-pr 檢查 → commit → push → PR（不用 /ship：與內建指令同名）
 │   │   │   └── progress/SKILL.md         # /progress 更新進度檔（跨 session 記憶）
 │   │   └── agents/
 │   │       ├── architect.md              # 唯讀架構調查與方案比較（條件式）
@@ -141,8 +141,8 @@ python3 init.py <stack> ../my-project [--force]
 | 實作 | 依 checkpoint 逐步實作，每個 checkpoint 跑完驗證、符合預期結果才進下一步；大改動先開 Plan mode（Shift+Tab） |
 | 測試 | 請 test-writer agent 補測試，或在計畫中採 TDD |
 | 驗證 | verifier agent 執行 CLAUDE.md「Quality Gate」，PASS 才算完成 |
-| 審查 | `/review` |
-| 交付 | `/ship` |
+| 審查 | `/review-changes` |
+| 交付 | `/ship-pr` |
 | 記錄 | 任務告一段落時 `/progress`；新 session 開頭請 Claude 讀 `docs/progress.md` |
 
 ## 新增技術棧
@@ -160,7 +160,8 @@ python3 init.py <stack> ../my-project [--force]
 
 `claude-starter` 預設不覆蓋已存在的檔案，模板更新不會自動進入既有專案。需要時手動合併，例如：
 
-- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review`、`/ship`、verifier 都依賴它）
+- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/ship-pr`、verifier 都依賴它）
+- skill 改名：`.claude/skills/ship/` → `ship-pr/`、`review/` → `review-changes/`（同步修改 SKILL.md 的 `name:` 與 CLAUDE.md 中的指令名稱）；舊名稱與 Claude Code 內建的 `/ship`、`/review` 衝突，自訂版本不會載入
 - 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
 
 ## 開發 Starter 本身

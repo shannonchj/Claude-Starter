@@ -1,5 +1,5 @@
 ---
-name: review
+name: review-changes
 description: 審查目前尚未合併的程式碼變更（staged、unstaged 或與 main 的差異）。當使用者要 review、檢查改動、或準備 commit 前使用。
 argument-hint: "[base 分支，預設 main]"
 ---

@@ -130,3 +130,24 @@ def test_root_docs_index_links_resolve():
     assert len(links) >= 8
     missing = [link for link in links if not (path.parent / link).exists()]
     assert not missing, missing
+
+
+# Claude Code 內建 / bundled 指令名稱（code.claude.com/docs/en/commands、/skills，2026-11-29 查證）。
+# ship / ship-local / steward 的自訂版本一律不載入；其他同名者的 alias 仍指向內建，行為不可靠。
+BUILTIN_NAMES = {
+    "ship",
+    "ship-local",
+    "steward",
+    "review",
+    "code-review",
+    "plan",
+    "verify",
+    "init",
+    "security-review",
+    "simplify",
+}
+
+
+def test_skill_names_do_not_shadow_builtins():
+    clashes = [p.relative_to(REPO).as_posix() for p in SKILL_DIRS if p.name in BUILTIN_NAMES]
+    assert not clashes, clashes
