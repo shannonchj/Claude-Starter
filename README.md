@@ -161,6 +161,7 @@ python3 init.py <stack> ../my-project [--force]
 `claude-starter` 預設不覆蓋已存在的檔案，模板更新不會自動進入既有專案。需要時手動合併，例如：
 
 - CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/ship-pr`、verifier 都依賴它）
+- python-fastapi 的 Quality Gate ruff 指令改為只檢查 `app tests`（不要用 `.`：會依專案設定檢查並改寫 `.claude/hooks`）
 - skill 改名：`.claude/skills/ship/` → `ship-pr/`、`review/` → `review-changes/`（同步修改 SKILL.md 的 `name:` 與 CLAUDE.md 中的指令名稱）；舊名稱與 Claude Code 內建的 `/ship`、`/review` 衝突，自訂版本不會載入
 - 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
 

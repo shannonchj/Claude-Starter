@@ -107,7 +107,7 @@ def test_lint_separated_from_autofix():
 
 def test_full_verification_composition():
     full = py_gate()["完整驗證"]
-    parts = ["ruff format --check", "ruff check .", "mypy", "pytest"]
+    parts = ["ruff format --check", "ruff check app tests", "mypy", "pytest"]
     positions = [full.index(p) for p in parts]
     assert positions == sorted(positions)
     assert "--fix" not in full
@@ -130,3 +130,11 @@ def test_python_fastapi_env_section_has_no_check_commands():
     env = item_lines(section(generated(), "環境與指令"))
     for removed in ("測試", "Lint", "型別"):
         assert removed not in env, removed
+
+
+def test_ruff_targets_project_dirs_not_template_files():
+    """ruff 若掃 `.`，會依使用者專案的設定檢查 / 改寫模板的 .claude/hooks 與 .github/scripts。"""
+    for item, value in py_gate().items():
+        for cmd in re.findall(r"uv run ruff [^`&]*", value):
+            assert not re.search(r"\s\.(\s|$)", cmd + " "), (item, cmd)
+            assert "app" in cmd and "tests" in cmd, (item, cmd)

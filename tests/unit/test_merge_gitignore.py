@@ -66,3 +66,32 @@ def test_empty_target_file(tmp_path):
 def test_target_without_trailing_blank_gets_separator(tmp_path):
     write(tmp_path / "proj" / ".gitignore", "dist/")
     assert _merge(tmp_path, ".env\n") == "dist/\n\n.env\n"
+
+
+def test_negation_kept_after_readded_rules(tmp_path):
+    """M3 發現：補回 .env / .env.* 時若加在既有的 !.env.example 之後，negation 會失效。"""
+    write(tmp_path / "proj" / ".gitignore", "# 機密\n!.env.example\n")
+    out = _merge(tmp_path, "# 機密\n.env\n.env.*\n!.env.example\n")
+    lines = out.splitlines()
+    assert lines.index(".env.*") < max(i for i, line in enumerate(lines) if line == "!.env.example")
+
+
+def test_existing_comment_not_duplicated(tmp_path):
+    write(tmp_path / "proj" / ".gitignore", "# 機密\n!.env.example\n")
+    out = _merge(tmp_path, "# 機密\n.env\n.env.*\n!.env.example\n")
+    assert out.splitlines().count("# 機密") == 1
+
+
+def test_negation_readd_is_idempotent(tmp_path, capsys):
+    write(tmp_path / "proj" / ".gitignore", "!.env.example\n")
+    source = "# 機密\n.env\n.env.*\n!.env.example\n"
+    first = _merge(tmp_path, source)
+    capsys.readouterr()
+    assert _merge(tmp_path, source) == first
+    assert "更新" not in capsys.readouterr().out
+
+
+def test_paragraphs_separated_even_without_new_comment(tmp_path):
+    write(tmp_path / "proj" / ".gitignore", "# 機密\n!.env.example\n")
+    out = _merge(tmp_path, "# A\nruleA\n\n# 機密\n.env\n!.env.example\n")
+    assert "ruleA\n\n.env\n!.env.example\n" in out

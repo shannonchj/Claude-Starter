@@ -174,11 +174,30 @@ def inject_review_scope(review_md: str, scope_file: Path) -> str:
     return SCOPE_BLOCK.sub(lambda _: block, review_md, count=1)
 
 
+def _gitignore_paragraphs(text: str):
+    """切成 [(註解, 規則)]：空行或「規則之後出現的註解」開始新段落。"""
+    paragraphs, comments, rules = [], [], []
+    for line in text.splitlines():
+        if not line.strip() or (line.startswith("#") and rules):
+            if comments or rules:
+                paragraphs.append((comments, rules))
+            comments, rules = [], []
+        if line.startswith("#"):
+            comments.append(line)
+        elif line.strip():
+            rules.append(line)
+    if comments or rules:
+        paragraphs.append((comments, rules))
+    return paragraphs
+
+
 def merge_gitignore(target: Path, sources):
     """把各來源檔中目標專案還沒有的規則，連同所屬註解一起追加到 .gitignore。
 
-    註解視為段落標題：空行或「規則之後的註解」開始新段落；同段落中即使前面的規則
-    已存在，段落註解仍會跟著第一條新增的規則一起加入。
+    - 以段落為單位：段落中有新規則時，段落註解跟著第一條新規則加入（目標已有的註解不重複）
+    - gitignore 後面的規則會覆蓋前面：新規則之後的 negation（`!`）即使目標已有也再加一次，
+      避免例如 `.env.*` 被補在既有的 `!.env.example` 之後而讓例外失效
+    - 沒有新規則時不寫檔，重複執行結果相同
     """
     gitignore = target / ".gitignore"
     lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
@@ -186,26 +205,19 @@ def merge_gitignore(target: Path, sources):
     for src in sources:
         if not src.exists():
             continue
-        block, pending_comments, after_rule = [], [], False
-        for line in src.read_text(encoding="utf-8").splitlines():
-            is_rule = bool(line.strip()) and not line.startswith("#")
-            if not line.strip():
-                pending_comments = []
-            elif line.startswith("#"):
-                if after_rule:
-                    pending_comments = []
-                pending_comments.append(line)
-            elif line in lines or line in block:
-                pass
-            else:
-                comments = [c for c in pending_comments if c not in block]
-                if comments and block:
-                    block.append("")
-                block.extend(comments)
-                pending_comments = []
-                block.append(line)
-                added += 1
-            after_rule = is_rule
+        block = []
+        for comments, rules in _gitignore_paragraphs(src.read_text(encoding="utf-8")):
+            new = [r for r in dict.fromkeys(rules) if r not in lines and r not in block]
+            if not new:
+                continue
+            after_first = rules[rules.index(new[0]) :]
+            to_add = [r for r in dict.fromkeys(after_first) if r in new or r.startswith("!")]
+            header = [c for c in comments if c not in lines and c not in block]
+            if block:
+                block.append("")
+            block.extend(header)
+            block.extend(to_add)
+            added += len(new)
         if block:
             if lines and lines[-1].strip():
                 lines.append("")
