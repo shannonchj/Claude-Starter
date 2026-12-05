@@ -219,3 +219,10 @@ def test_review_uses_security_reviewer_conditionally():
     )
     assert "diff 符合 security-reviewer 觸發條件時另交給 security-reviewer" in text
     assert "重複項只保留一筆" in text
+
+
+def test_third_party_source_delegated_to_researcher():
+    base = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
+    assert "大範圍查第三方套件原始碼" in base
+    assert "交給 researcher subagent，只回傳結論" in base
+    assert "第三方套件原始碼" in frontmatter(load("researcher"))["description"]

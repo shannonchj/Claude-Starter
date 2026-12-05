@@ -17,7 +17,7 @@
 
 | Agent | 用途 | 何時使用 | 何時不用 | 會修改檔案 |
 |---|---|---|---|---|
-| researcher | 大範圍搜尋、追呼叫鏈 | 不確定相關檔案在哪、需要掃多個目錄 | 已知檔案位置 | 否 |
+| researcher | 大範圍搜尋、追呼叫鏈、查第三方套件原始碼 | 不確定相關檔案在哪、需要掃多個目錄、要讀第三方套件多個檔案才能確認行為 | 已知檔案位置、只需看單一函式簽名 | 否 |
 | architect | 架構調查與方案比較 | 跨模組、schema / migration、新 SDK、API contract、重構、多方案 trade-off | 小型 bug、typo、單檔修改 | 否 |
 | code-reviewer | 一般程式碼審查 | `/review-changes`、實作完成後 | 尚未有 diff | 否 |
 | security-reviewer | 安全審查 | diff 涉及認證授權、憑證、輸入、查詢、外部 API、secrets、migration、權限、部署 | 文件、樣式、與安全無關的修改 | 否 |
