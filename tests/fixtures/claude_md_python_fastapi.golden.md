@@ -76,5 +76,6 @@
 - 檢查指令以「Quality Gate」為唯一來源；缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過
 - 完成前交給 verifier subagent 執行 Quality Gate；Status 為 PASS 才算完成，FAIL 時修正後重新驗證；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
 - 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
+- 大範圍查第三方套件原始碼（`.venv/`、`node_modules/` 等）交給 researcher subagent，只回傳結論；主對話不自己逐檔閱讀
 - 委派 subagent 依 `docs/agents/`：委派格式見 task contract，平行與選用規則見 delegation guidelines
 - 回覆使用繁體中文；程式碼、識別名稱、commit 訊息使用英文
