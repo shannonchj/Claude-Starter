@@ -24,6 +24,15 @@ RULES = [
     (r"\b(DROP\s+(DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b", "禁止執行破壞性 SQL"),
     (r"\bchmod\s+(-R\s+)?777\b", "禁止 chmod 777"),
     (r"(curl|wget)[^|]*\|\s*(ba|z)?sh\b", "禁止下載後直接執行腳本"),
+    (r"\bgh\s+pr\s+merge\b", "禁止由 Claude 合併 PR，請由使用者自行合併"),
+    (
+        r"\bgit\s+(commit|push)\b.*\s--no-verify\b",
+        "禁止 --no-verify 跳過 git hooks；請修正 hook 回報的問題",
+    ),
+    (
+        r"\bgit\s+commit\b(\s+--?[a-zA-Z][-a-zA-Z]*)*\s+-[a-zA-Z]*n[a-zA-Z]*(\s|$)",
+        "禁止 git commit -n（等同 --no-verify）跳過 git hooks",
+    ),
 ]
 
 

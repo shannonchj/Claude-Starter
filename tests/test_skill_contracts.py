@@ -88,3 +88,40 @@ def test_ship_commit_split_fixed_by_scope():
     step = _step(8)
     assert "依第 4 步列出的 commit" in step
     assert "拆成多個 commit" not in step
+
+
+def _core_permissions():
+    return json.loads((REPO / "core" / ".claude" / "settings.json").read_text(encoding="utf-8"))[
+        "permissions"
+    ]
+
+
+def test_core_asks_before_dependency_changes():
+    ask = _core_permissions()["ask"]
+    for rule in (
+        "Bash(uv add:*)",
+        "Bash(uv lock --upgrade:*)",
+        "Bash(pip install:*)",
+        "Bash(npm install:*)",
+        "Bash(pnpm add:*)",
+        "Bash(yarn add:*)",
+    ):
+        assert rule in ask, rule
+
+
+def test_core_asks_before_external_writes():
+    ask = _core_permissions()["ask"]
+    for rule in (
+        "Bash(gh release create:*)",
+        "Bash(gh repo delete:*)",
+        "Bash(gh secret:*)",
+        "Bash(gh workflow run:*)",
+    ):
+        assert rule in ask, rule
+
+
+def test_ask_does_not_cover_ship_pr_or_stack_allow():
+    """/ship-pr 的 gh pr create 與 stack 的 uv sync 不應被 ask 攔下。"""
+    ask = _core_permissions()["ask"]
+    assert not [r for r in ask if r.startswith("Bash(gh pr create")]
+    assert "Bash(uv sync)" not in ask
