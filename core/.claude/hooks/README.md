@@ -25,7 +25,7 @@ fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所�
 
 ## block_dangerous_bash.py：heuristic guard，不是 sandbox
 
-以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`。
+以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）、`git commit/push --no-verify` 與 `git commit -n`（跳過 git hooks）。
 
 ### 已知限制
 
@@ -36,8 +36,11 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - `git push origin HEAD:main`：refspec 形式
 - `rm -r -f /`：旗標分開寫
 - `rm -rf /*`：glob
+- `git commit -m x -n`：`-n` 放在非旗標參數之後（避免誤擋 commit 訊息中的 `-n`）
+- `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR
 
 其他未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
+push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（見 `docs/security/permission-policy.md`「GitHub 端防護」）。
 需要真正的隔離時，使用 Sandbox（`docs/security/sandbox-policy.md`）與 permission deny 規則，不要以增加 regex 代替。
 
 ## protect_files.py

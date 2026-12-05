@@ -15,6 +15,8 @@
 | 類型 | 規則 | 目的 |
 |---|---|---|
 | allow | `git status/diff/log/branch/switch/add`、`ls`、`cat`、`.env.example` 讀寫 | 常用唯讀與本地操作免確認 |
+| ask | 新增 / 升級依賴：`uv add/remove`、`uv lock --upgrade`、`uv sync --upgrade`、`pip install`、`poetry add/update`、`npm install/i/update`、`pnpm add/update`、`yarn add/upgrade`、`cargo add`、`go get` | 落實「未經詢問不新增或升級依賴」 |
+| ask | 外部寫入：`gh release create/delete/edit`、`gh repo create/delete/edit`、`gh secret`、`gh variable`、`gh workflow run`、`gh pr close`、`gh issue close/delete` | 落實「寫入外部系統前先詢問」；`gh pr create` 不在其中，由 `/ship-pr` 的一次性授權涵蓋 |
 | deny | `.env`、`.env.*`（`.env.example` 除外）、`*.pem`、`*.key`、`secrets/**` 的 Read | 機密檔案 |
 | deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/ship-pr` 只用明確路徑） |
 | stack | 各技術棧的測試 / lint / migration 指令；破壞性指令（如 `alembic downgrade`）deny | 見 `settings.stack.json` |
@@ -25,7 +27,19 @@
 
 - 一般規則：任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問
 - `/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
-- Force push、push 到 main/master 另由 hook 阻擋；需要時由使用者自己在終端執行
+- Force push、push 到 main/master、`gh pr merge`、`--no-verify` 另由 hook 阻擋；需要時由使用者自己在終端執行
+- ask 規則是 prefix 比對：`gh api` 可同時讀寫，無法用 prefix 區分，未列入；`npm install` 不帶參數（依 lockfile 安裝）也會詢問
+
+## GitHub 端防護（需在 GitHub 上設定）
+
+本機的 hook 與 permission 擋不住所有變體（例如 `git -C . push origin main`、`git push origin HEAD:main`）。保護 main 的真正防線是 GitHub 的 branch ruleset：
+
+1. Repository → **Settings → Rules → Rulesets → New ruleset → New branch ruleset**
+2. Enforcement status 設為 **Active**；Target branches 加入 **Include default branch**
+3. 勾選 **Restrict deletions**、**Require a pull request before merging**、**Block force pushes**
+4. Bypass list 保持空白（或只放需要緊急處理的維護者）
+
+限制：私有 repo 的 rulesets / branch protection 需要 GitHub 付費方案（Pro、Team 或以上）；公開 repo 免費。
 
 ## 待實測
 
