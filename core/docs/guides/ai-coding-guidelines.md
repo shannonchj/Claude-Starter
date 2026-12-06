@@ -61,6 +61,12 @@
 
 ### PR 自動 review
 
+啟用步驟（每個 repo 做一次）：
+1. 安裝 Claude GitHub App（https://github.com/apps/claude）到這個 repo，並在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`。在 Claude Code 執行 `/install-github-app` 可一次完成；它會提議新增 workflow，本專案已有 `claude-code-review.yml`，不要選 review workflow，或不要合併它開的 workflow PR。若出現 `GitHub CLI is missing required permissions: workflow`，先執行 `gh auth refresh -h github.com -s workflow` 再重試，或改用手動設定。手動設定時，App 從上面網址安裝，token 用 `claude setup-token` 產生。只設 secret、沒裝 App 時，`review` 會出現 `401 ... Claude Code is not installed on this repository`。
+2. 把 workflow、`.github/scripts/` 與調整好的 `REVIEW.md` 合併進 main。
+3. （選用）在 branch protection 把 `summary` 設為 required check。
+4. 開一個新 PR 確認 summary 有出現。
+
 `.github/workflows/claude-code-review.yml` 在同 repo、非 draft 的 PR 上執行 Claude review，用 `CLAUDE_CODE_OAUTH_TOKEN`（需在 repo secrets 設定），規則讀 base 分支的 `REVIEW.md` 與 `CLAUDE.md`，所以 `REVIEW.md` 要合併進 main 後才生效。每個 PR 最多自動跑 3 輪，之後由人判斷；要再跑一輪時，在 PR 加上 label `claude-review`（再跑要先移除再加回）。
 
 流程分三個 job：
@@ -69,6 +75,12 @@
 - `summary`：`.github/scripts/review_summary.py` 彙整結果、套用 Nit 上限、留 inline comment 與 summary（含各分片的 turn 數，輸入、輸出、cache 讀寫 token 數；用 API key 時另列花費）。只要有檔案沒審完，這個 check 就失敗；達到自動輪數上限但還有待審檔案時也會失敗。要擋合併，需在 branch protection 把 `summary` 設為 required check。
 
 所有分片都沒有回傳結果時是「失敗輪」：summary 改用 `claude-review-failed` 標記，**不計入輪次**，也不更新進度，重新觸發後仍是同一輪；check 失敗。部分分片失敗時，summary 寫「已審的 X 個檔案中沒有發現問題；Y 個檔案未審」，只有全部審完才寫「本輪沒有發現問題」。
+
+排錯：summary 顯示「分片都沒有回傳結果」時，打開該 run 的 `review` job，看 `anthropics/claude-code-action` 步驟的 log：
+- `Claude Code is not installed on this repository`：沒裝 Claude GitHub App，或 App 沒有授權這個 repo
+- 認證錯誤或 token 無效：`CLAUDE_CODE_OAUTH_TOKEN` 沒設、打錯或過期，用 `claude setup-token` 重新產生
+- workflow 與 main 不同的錯誤：這個 PR 改了 workflow，屬預期行為（見下方）
+修正後在 PR 加上 `claude-review` label 重跑；失敗輪不計入輪次。
 
 不需要判斷的規則（格式、lint、禁止加進 git 的檔案等）建議交給 CI 的確定性檢查，並列在 `REVIEW.md`「Do not report」，Claude review 不重複回報。
 

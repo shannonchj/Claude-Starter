@@ -123,8 +123,8 @@ python3 init.py <stack> ../my-project [--force]
 - [ ] 填寫 `docs/architecture/overview.md`；新增其他文件時依 `docs/README.md` 的放置規則，並更新 `CLAUDE.md`「需要時再讀的文件」表格
 - [ ] 調整 `docs/guides/ai-coding-guidelines.md` §2 專案特有禁止事項、§6 文件同步對照
 - [ ] 調整 `REVIEW.md`：品質順序、專案特有的 Important 條件、不審查的目錄、`review-scope` 層級
-- [ ] 使用 GitHub PR review：
-  - 在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`（可用 `claude setup-token` 產生）
+- [ ] 使用 GitHub PR review（完整步驟與排錯見 `docs/guides/ai-coding-guidelines.md`「PR 自動 review」）：
+  - 安裝 Claude GitHub App 並在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`：執行 `/install-github-app`（不要選它提議的 review workflow），或手動安裝 https://github.com/apps/claude 再用 `claude setup-token` 產生 token；只設 secret 沒裝 App 會出現 401
   - `REVIEW.md` 要合併進 main 後才生效（規則讀 base 分支）
   - 每個 PR 自動跑最多 3 輪；要再跑一輪時移除後重新加上 `claude-review` label
   - 要擋合併：在 branch protection 把 `summary` 設為 required check（有檔案沒審完時會失敗）
@@ -178,7 +178,7 @@ uv run python scripts/verify.py validate-template  # 模板結構、skill / agen
 
 - 修正 lint / 格式：`uv run ruff check --fix . && uv run ruff format .`（會修改檔案，不在 verify 中執行）
 - 只跑 hooks 並列出已知限制（xfail）：`uv run pytest tests/hooks -rx`
-- PR 自動 review：本 repo 用 core 的 review 流程審自己的 PR。`.github/workflows/claude-code-review.yml` 是 `core/.github/workflows/claude-code-review.yml` 的副本（只有 `REVIEW_SCRIPTS` 指向 `core/.github/scripts`），改 workflow 時先改 core 版本再同步，`tests/ci/test_review_workflow.py` 會檢查；審查規則在根目錄 `REVIEW.md`（不是模板 `core/REVIEW.md`）。需要 repo secret `CLAUDE_CODE_OAUTH_TOKEN`
+- PR 自動 review：本 repo 用 core 的 review 流程審自己的 PR。`.github/workflows/claude-code-review.yml` 是 `core/.github/workflows/claude-code-review.yml` 的副本（只有 `REVIEW_SCRIPTS` 指向 `core/.github/scripts`），改 workflow 時先改 core 版本再同步，`tests/ci/test_review_workflow.py` 會檢查；審查規則在根目錄 `REVIEW.md`（不是模板 `core/REVIEW.md`）。需要安裝 Claude GitHub App 並設定 repo secret `CLAUDE_CODE_OAUTH_TOKEN`（見 `core/docs/guides/ai-coding-guidelines.md`「PR 自動 review」）
 
 - 測試只在 tmp 目錄產生檔案；`tests/conftest.py` 會在 session 結束時比對 `core/`、`stacks/`、`src/` 等檔案的 SHA-256，測試改到 repo 就失敗
 - 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
