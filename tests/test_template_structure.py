@@ -95,6 +95,37 @@ def test_sandbox_example_is_valid_json():
 
 
 HOOKS_README = REPO / "core" / ".claude" / "hooks" / "README.md"
+LAUNCHER = 'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh '
+SETTINGS_FILES = [
+    REPO / "core" / ".claude" / "settings.json",
+    *sorted((REPO / "stacks").glob("*/settings.stack.json")),
+]
+
+
+@pytest.mark.parametrize("path", SETTINGS_FILES, ids=lambda p: p.parent.name)
+def test_hook_commands_use_launcher(path):
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    for event, entries in settings.get("hooks", {}).items():
+        mode = "guard" if event == "PreToolUse" else "soft"
+        for entry in entries:
+            for h in entry["hooks"]:
+                assert h["command"].startswith(f"{LAUNCHER}{mode} "), (event, h["command"])
+                assert "python" not in h["command"]
+
+
+def test_launcher_docs():
+    text = HOOKS_README.read_text(encoding="utf-8")
+    section = text.split("## 啟動器：run_hook.sh", 1)[1].split("\n## ", 1)[0]
+    for item in (
+        "guard",
+        "soft",
+        "CLAUDE_STARTER_PYTHON",
+        "### 舊專案升級",
+        ".gitattributes",
+        "exit 127",
+    ):
+        assert item in section, item
+    assert "Windows 上把 `python3` 改成 `python`" not in text
 
 
 def _optional_hooks_example():
@@ -109,7 +140,8 @@ def test_optional_hooks_example():
     for entries in hooks.values():
         for entry in entries:
             for h in entry["hooks"]:
-                script = h["command"].split('"$CLAUDE_PROJECT_DIR"/.claude/hooks/')[1]
+                assert h["command"].startswith(LAUNCHER + "soft "), h["command"]
+                script = h["command"].rsplit(" ", 1)[1]
                 assert (REPO / "core" / ".claude" / "hooks" / script).is_file(), script
 
 

@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block_dangerous_bash.py"
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard block_dangerous_bash.py"
           }
         ]
       },
@@ -84,7 +84,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect_files.py"
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard protect_files.py"
           }
         ]
       }

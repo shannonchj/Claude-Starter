@@ -29,8 +29,6 @@ MARKER = "<!-- @@STACK@@ -->"
 # 與 core/.github/scripts/review_plan.py 的 SCOPE_BLOCK 相同
 SCOPE_BLOCK = re.compile(r"^```review-scope[ \t]*\r?\n(.*?)^```", re.MULTILINE | re.DOTALL)
 DEFAULT_STACK = "python-fastapi"
-# Windows 通常沒有 python3 指令，產生 settings.json 時改用 python
-PYTHON_CMD = "python" if sys.platform == "win32" else "python3"
 
 
 def available_stacks():
@@ -297,7 +295,6 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
             settings, json.loads(stack_settings_path.read_text(encoding="utf-8"))
         )
     settings_text = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
-    settings_text = settings_text.replace('"python3 ', f'"{PYTHON_CMD} ')
     write_if_allowed(
         target / ".claude" / "settings.json",
         settings_text,

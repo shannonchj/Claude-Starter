@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/<format_script>.py"
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft <format_script>.py"
           }
         ]
       }

@@ -52,6 +52,15 @@ def hook_commands(settings):
                 yield entry["matcher"], h
 
 
+LAUNCHER = 'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh '
+
+
+def hook_script(h):
+    """`sh .../run_hook.sh <mode> <script>` → script 名稱。"""
+    assert h["command"].startswith(LAUNCHER), h["command"]
+    return h["command"].rsplit(" ", 1)[1]
+
+
 # ---- 真實模板 ----
 
 
@@ -71,10 +80,11 @@ def test_generated_settings_valid(real_target):
     settings = json.loads((real_target / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert len(settings["hooks"]["PreToolUse"]) == 2
     assert len(settings["hooks"]["PostToolUse"]) == 1
+    assert (real_target / ".claude" / "hooks" / "run_hook.sh").is_file()
     for _, h in hook_commands(settings):
-        script = h["command"].split('"$CLAUDE_PROJECT_DIR"/')[1]
-        assert (real_target / script).is_file(), script
-    matchers = {h["command"].rsplit("/", 1)[1]: m for m, h in hook_commands(settings)}
+        script = hook_script(h)
+        assert (real_target / ".claude" / "hooks" / script).is_file(), script
+    matchers = {hook_script(h): m for m, h in hook_commands(settings)}
     assert set(matchers["protect_files.py"].split("|")) == {
         "Read",
         "Edit",
@@ -129,14 +139,23 @@ def test_hooks_executable(real_target):
         assert os.stat(h).st_mode & 0o100, h.name
 
 
-def test_windows_python_cmd(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "PYTHON_CMD", "python")
+@pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
+def test_hook_commands_platform_independent(tmp_path, monkeypatch, platform):
+    monkeypatch.setattr(sys, "platform", platform)
     target = tmp_path / "proj"
     assert cli.main(["--target", str(target)]) == 0
     settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    core = json.loads((REPO / "core" / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["hooks"]["PreToolUse"] == core["hooks"]["PreToolUse"]
     for _, h in hook_commands(settings):
-        assert h["command"].startswith("python -X utf8 "), h["command"]
-        assert "python3 " not in h["command"]
+        hook_script(h)
+        assert "python" not in h["command"], h["command"]
+
+
+def test_launcher_files_copied(real_target):
+    hooks = real_target / ".claude" / "hooks"
+    assert (hooks / "run_hook.sh").read_bytes().count(b"\r") == 0
+    assert "*.sh text eol=lf" in (hooks / ".gitattributes").read_text(encoding="utf-8")
 
 
 # ---- 錯誤輸入 ----
