@@ -14,7 +14,15 @@ from pathlib import Path
 log = logging.getLogger("review_summary")
 
 SUMMARY_MARKER = "<!-- claude-review-summary -->"
+# A failed round uses its own marker so the workflow does not count it as a round.
+FAILED_MARKER = "<!-- claude-review-failed -->"
 NIT_CAP = 5
+TOKEN_FIELDS = [
+    ("input_tokens", "輸入"),
+    ("output_tokens", "輸出"),
+    ("cache_read_input_tokens", "cache 讀"),
+    ("cache_creation_input_tokens", "cache 寫"),
+]
 SEVERITY_LABEL = {
     "important": "Important",
     "nit": "Nit",
@@ -39,6 +47,12 @@ class Merged:
     dropped_nits: int = 0
     notes: list[str] = field(default_factory=list)
     usage: list[dict[str, object]] = field(default_factory=list)
+    failed_shards: list[str] = field(default_factory=list)
+
+    @property
+    def failed(self) -> bool:
+        """True when every shard returned nothing, so nothing was reviewed at all."""
+        return bool(self.usage) and len(self.failed_shards) == len(self.usage)
 
 
 def load_shard_result(
@@ -74,6 +88,7 @@ def merge(
         structured, usage = results.get(shard_id, (None, {}))
         merged.usage.append({"id": shard_id, "files": len(assigned), **usage})
         if structured is None:
+            merged.failed_shards.append(shard_id)
             for path in assigned:
                 merged.pending[path] = "分片失敗或沒有回傳結果"
             continue
@@ -116,56 +131,74 @@ def comment_body(f: Finding) -> str:
     return f"**{SEVERITY_LABEL[f.severity]}**：{f.body}"
 
 
+def format_tokens(n: object) -> str:
+    if n is None:
+        return "—"
+    value = int(n)
+    if value < 1000:
+        return str(value)
+    if value < 1_000_000:
+        return f"{value / 1000:.1f}k"
+    return f"{value / 1_000_000:.2f}M"
+
+
+def has_tokens(u: dict[str, object]) -> bool:
+    return any(u.get(key) is not None for key, _ in TOKEN_FIELDS)
+
+
+def token_text(u: dict[str, object]) -> str:
+    return (
+        "／".join(f"{label} {format_tokens(u.get(key))}" for key, label in TOKEN_FIELDS) + " token"
+    )
+
+
+def cost_text(cost: object) -> str:
+    """API key 才有花費；OAuth 訂閱額度在 CI 查不到，沒有資料時不顯示。"""
+    return "" if cost is None else f"，${float(cost):.3f}"
+
+
 def usage_line(u: dict[str, object]) -> str:
     head = f"- {u['id']}：{u['files']} 檔，"
-    if u.get("turns") is None and u.get("cost_usd") is None:
+    if u.get("turns") is None and not has_tokens(u) and u.get("cost_usd") is None:
         return head + "沒有用量資料"
-    turns = u.get("turns", "?")
-    cost = f"${float(u['cost_usd']):.3f}" if u.get("cost_usd") is not None else "花費不明"
+    turns = u["turns"] if u.get("turns") is not None else "?"
     subtype = f"（{u['subtype']}）" if u.get("subtype") not in (None, "success") else ""
-    return f"{head}{turns} turns，{cost}{subtype}"
+    return f"{head}{turns} turns，{token_text(u)}{cost_text(u.get('cost_usd'))}{subtype}"
+
+
+def usage_total(usage: list[dict[str, object]]) -> str:
+    counted = [u for u in usage if has_tokens(u)]
+    total: dict[str, object] = {
+        key: (
+            sum(int(u[key]) for u in counted if u.get(key) is not None)
+            if any(u.get(key) is not None for u in counted)
+            else None
+        )
+        for key, _ in TOKEN_FIELDS
+    }
+    missing = len(usage) - len(counted)
+    costs = [float(u["cost_usd"]) for u in usage if u.get("cost_usd") is not None]
+    line = "- 合計：" + (token_text(total) if counted else "沒有用量資料")
+    if costs:
+        line += cost_text(sum(costs))
+        if len(costs) < len(usage):
+            line += f"（花費：{len(usage) - len(costs)} 個分片沒有資料，未計入）"
+    if counted and missing:
+        line += f"（{missing} 個分片沒有用量資料，未計入）"
+    return line
 
 
 def first_line(text: str) -> str:
     return text.strip().splitlines()[0] if text.strip() else ""
 
 
-def render_summary(
-    plan: dict[str, object],
-    merged: Merged,
-    unposted: list[Finding],
-    round_no: int,
-    trigger: str,
-    max_auto_rounds: int,
-    label: str,
-    head_sha: str,
-) -> str:
-    counts = {s: sum(1 for f in merged.findings if f.severity == s) for s in SEVERITY_LABEL}
-    lines = [
-        SUMMARY_MARKER,
-        f"## Claude review 第 {round_no} 輪",
-        "",
-        f"Important：{counts['important']}／Nit：{counts['nit']}／Pre-existing：{counts['pre_existing']}",
-        "",
-    ]
-    if merged.findings:
-        lines += [
-            f"- {SEVERITY_LABEL[f.severity]}：`{f.path}:{f.line}` {first_line(f.body)}"
-            for f in merged.findings
-        ]
+def scope_lines(plan: dict[str, object], merged: Merged) -> list[str]:
+    if plan["mode"] == "incremental":
+        since = str(plan.get("since_sha") or "")[:7]
+        mode = f"增量（上一輪 `{since}` 之後的變更，加上先前未審的檔案）"
     else:
-        lines.append("本輪沒有發現問題。")
-    if merged.dropped_nits:
-        lines.append(f"- 另有 {merged.dropped_nits} 個 Nit 超過每輪上限 {NIT_CAP} 個，未列出")
-    if unposted:
-        lines += ["", "以下問題無法留在對應行（行號不在 diff 範圍內），完整內容："]
-        lines += [f"- `{f.path}:{f.line}` {comment_body(f)}" for f in unposted]
-    if merged.notes:
-        lines += ["", "觀察："] + [f"- {n}" for n in merged.notes]
-
-    mode = "增量（自上一輪之後的變更與先前未審檔案）" if plan["mode"] == "incremental" else "完整"
-    lines += [
-        "",
+        mode = "完整"
+    lines = [
         f"範圍：{mode}",
         f"覆蓋：{len(merged.reviewed)} / {plan['count']} 個檔案",
     ]
@@ -181,17 +214,78 @@ def render_summary(
         lines += [f"- `{p}`：{reason}" for p, reason in merged.pending.items()]
     else:
         lines.append("未審：無")
+    return lines
 
-    if merged.usage:
-        lines += ["", "<details><summary>用量</summary>", ""]
-        lines += [usage_line(u) for u in merged.usage]
-        missing = sum(1 for u in merged.usage if u.get("cost_usd") is None)
-        total = sum(float(u["cost_usd"]) for u in merged.usage if u.get("cost_usd") is not None)
+
+def usage_lines(merged: Merged) -> list[str]:
+    if not merged.usage:
+        return []
+    return (
+        ["", "<details><summary>用量</summary>", ""]
+        + [usage_line(u) for u in merged.usage]
+        + [usage_total(merged.usage), "", "</details>"]
+    )
+
+
+def render_failed(plan: dict[str, object], merged: Merged, round_no: int) -> str:
+    lines = [
+        FAILED_MARKER,
+        "## Claude review 審查失敗（不計入輪次）",
+        "",
+        (
+            f"第 {round_no} 輪的 {len(merged.failed_shards)} 個分片都沒有回傳結果，"
+            f"這一輪沒有審查任何檔案，不代表沒有問題。重新觸發後仍是第 {round_no} 輪。"
+        ),
+        "",
+    ]
+    lines += scope_lines(plan, merged)
+    lines += usage_lines(merged)
+    return "\n".join(lines) + "\n"
+
+
+def render_summary(
+    plan: dict[str, object],
+    merged: Merged,
+    unposted: list[Finding],
+    round_no: int,
+    trigger: str,
+    max_auto_rounds: int,
+    label: str,
+    head_sha: str,
+) -> str:
+    if merged.failed:
+        return render_failed(plan, merged, round_no)
+    counts = {s: sum(1 for f in merged.findings if f.severity == s) for s in SEVERITY_LABEL}
+    lines = [
+        SUMMARY_MARKER,
+        f"## Claude review 第 {round_no} 輪",
+        "",
+        f"Important：{counts['important']}／Nit：{counts['nit']}／Pre-existing：{counts['pre_existing']}",
+        "",
+    ]
+    if merged.findings:
+        lines += [
+            f"- {SEVERITY_LABEL[f.severity]}：`{f.path}:{f.line}` {first_line(f.body)}"
+            for f in merged.findings
+        ]
+    elif merged.pending:
         lines.append(
-            f"- 合計：${total:.3f}"
-            + (f"（{missing} 個分片沒有用量資料，未計入）" if missing else "")
+            f"已審的 {len(merged.reviewed)} 個檔案中沒有發現問題；"
+            f"{len(merged.pending)} 個檔案未審。"
         )
-        lines += ["", "</details>"]
+    else:
+        lines.append("本輪沒有發現問題。")
+    if merged.dropped_nits:
+        lines.append(f"- 另有 {merged.dropped_nits} 個 Nit 超過每輪上限 {NIT_CAP} 個，未列出")
+    if unposted:
+        lines += ["", "以下問題無法留在對應行（行號不在 diff 範圍內），完整內容："]
+        lines += [f"- `{f.path}:{f.line}` {comment_body(f)}" for f in unposted]
+    if merged.notes:
+        lines += ["", "觀察："] + [f"- {n}" for n in merged.notes]
+
+    lines.append("")
+    lines += scope_lines(plan, merged)
+    lines += usage_lines(merged)
 
     if trigger == "auto" and round_no == max_auto_rounds:
         limit_note = (

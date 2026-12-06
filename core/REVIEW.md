@@ -28,6 +28,7 @@
 ## Do not report
 
 - 格式與 import 排序（formatter / linter 處理）
+- CI 已用確定性檢查擋下的項目（例如禁止加進 git 的檔案）：<列出 CI workflow 與檢查項目>
 - lockfile
 - `review-scope` 中標為 `exclude` 的檔案
 - <第三方或不可修改的目錄，例如 `vendor/`>
