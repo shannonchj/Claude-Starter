@@ -19,6 +19,8 @@ env:
   # Only comments with this marker count as rounds; failed rounds use claude-review-failed.
   SUMMARY_MARKER: "<!-- claude-review-summary -->"
   CONTEXT_DIR: .review-context
+  # Where review_plan.py / review_summary.py live (claude-starter itself overrides this).
+  REVIEW_SCRIPTS: .github/scripts
   REVIEW_SCHEMA: >-
     {"type":"object","additionalProperties":false,"required":["reviewed","partial","findings"],
     "properties":{
@@ -110,7 +112,7 @@ jobs:
         run: |
           mkdir -p "$CONTEXT_DIR"
           git diff --numstat -z --no-renames "${BASE_SHA}...${HEAD_SHA}" > "${RUNNER_TEMP}/pr.numstat"
-          python .github/scripts/review_plan.py \
+          python "${REVIEW_SCRIPTS}/review_plan.py" \
             --review-md base/REVIEW.md \
             --numstat "${RUNNER_TEMP}/pr.numstat" \
             --prev-summary "${RUNNER_TEMP}/prev-summary.md" \
@@ -320,7 +322,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ env.HEAD_SHA }}
-          sparse-checkout: .github/scripts
+          sparse-checkout: ${{ env.REVIEW_SCRIPTS }}
 
       - if: needs.plan.outputs.run == 'true'
         uses: actions/setup-python@v6
@@ -351,7 +353,7 @@ jobs:
             [ -d "$d" ] && mv "$d" "${results}/${d##*/review-shard-}"
           done
           gate=0
-          python .github/scripts/review_summary.py \
+          python "${REVIEW_SCRIPTS}/review_summary.py" \
             --plan "${RUNNER_TEMP}/context/plan.json" \
             --results-dir "$results" \
             --round "$ROUND" \
