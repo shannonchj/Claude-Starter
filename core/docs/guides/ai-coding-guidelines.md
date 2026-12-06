@@ -64,11 +64,15 @@
 `.github/workflows/claude-code-review.yml` 在同 repo、非 draft 的 PR 上執行 Claude review，用 `CLAUDE_CODE_OAUTH_TOKEN`（需在 repo secrets 設定），規則讀 base 分支的 `REVIEW.md` 與 `CLAUDE.md`，所以 `REVIEW.md` 要合併進 main 後才生效。每個 PR 最多自動跑 3 輪，之後由人判斷；要再跑一輪時，在 PR 加上 label `claude-review`（再跑要先移除再加回）。
 
 流程分三個 job：
-- `plan`：`.github/scripts/review_plan.py` 依 base `REVIEW.md` 的 `review-scope` 決定要審的檔案並切成分片。第 2 輪起只審上一輪之後的變更加上先前未審的檔案（進度記在 summary 的 `claude-review-state` 標記）。
-- `review`：每個分片一個 matrix job，Claude 只讀、不留言，以 structured output 回報審完、部分審完的檔案與發現。
-- `summary`：`.github/scripts/review_summary.py` 彙整結果、套用 Nit 上限、留 inline comment 與 summary（含各分片 turn 數與花費）。只要有檔案沒審完，這個 check 就失敗；達到自動輪數上限但還有待審檔案時也會失敗。要擋合併，需在 branch protection 把 `summary` 設為 required check。
+- `plan`：`.github/scripts/review_plan.py` 依 base `REVIEW.md` 的 `review-scope` 決定要審的檔案並切成分片。第 2 輪起只審上一輪之後改過的檔案，加上先前未審的檔案（進度記在 summary 的 `claude-review-state` 標記）。上一輪審過、之後又改的檔案，只給上一輪之後的 diff；先前未審、或上一輪之後才加入 PR 的檔案，給對 base 的完整 diff。上一輪的 commit 不在目前歷史裡（force-push、rebase）時，整輪改回完整審查。改動少於 200 行的分片會併入相鄰分片（每片有固定開銷），合併後檔案數可超出上限 2 個；含第 1、2 層檔案的分片照深審處理。由 push 觸發時先等 3 分鐘（`PUSH_DEBOUNCE_SECONDS`），期間再 push 會取消這一輪，避免連續 push 重複花用量。
+- `review`：每個分片一個 matrix job，Claude 只讀、不留言，以 structured output 回報審完、部分審完的檔案與發現。只有第 3、4 層檔案的分片用 Sonnet，其餘用 action 預設模型。各分片從 `plan.json` 的 `pr_files`（PR 對 base 改到的全部檔案，增量輪也是全部）看整個 PR，用 `git diff` 讀其他分片的改動、用 Grep 查改動或刪除的 symbol 還有誰在用；文件同步也依此判斷。發現只留在自己分片檔案的行上。
+- `summary`：`.github/scripts/review_summary.py` 彙整結果、套用 Nit 上限、留 inline comment 與 summary（含各分片的 turn 數，輸入、輸出、cache 讀寫 token 數；用 API key 時另列花費）。只要有檔案沒審完，這個 check 就失敗；達到自動輪數上限但還有待審檔案時也會失敗。要擋合併，需在 branch protection 把 `summary` 設為 required check。
 
-PR 越大分片越多、用量越高；用量看 summary 的「用量」區塊。改了這個 workflow 的 PR 本身不會被 review（`claude-code-action` 要求 workflow 與 main 相同），`review` 會失敗、`summary` 會變紅，要人工看；改 workflow 要單獨開 PR。
+所有分片都沒有回傳結果時是「失敗輪」：summary 改用 `claude-review-failed` 標記，**不計入輪次**，也不更新進度，重新觸發後仍是同一輪；check 失敗。部分分片失敗時，summary 寫「已審的 X 個檔案中沒有發現問題；Y 個檔案未審」，只有全部審完才寫「本輪沒有發現問題」。
+
+不需要判斷的規則（格式、lint、禁止加進 git 的檔案等）建議交給 CI 的確定性檢查，並列在 `REVIEW.md`「Do not report」，Claude review 不重複回報。
+
+PR 越大分片越多、用量越高；用量看 summary 的「用量」區塊。訂閱方案（OAuth）的額度在 CI 裡查不到，所以只列 token 數。改了這個 workflow 的 PR 本身不會被 review（`claude-code-action` 要求 workflow 與 main 相同），`review` 會失敗、`summary` 會變紅，要人工看；改 workflow 要單獨開 PR。
 
 ## 7. 回覆使用者的格式
 

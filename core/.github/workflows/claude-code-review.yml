@@ -14,6 +14,9 @@ concurrency:
 env:
   MAX_AUTO_ROUNDS: 3
   MANUAL_LABEL: claude-review
+  # On push, wait first so a quick follow-up push cancels this run before any token is spent.
+  PUSH_DEBOUNCE_SECONDS: 180
+  # Only comments with this marker count as rounds; failed rounds use claude-review-failed.
   SUMMARY_MARKER: "<!-- claude-review-summary -->"
   CONTEXT_DIR: .review-context
   REVIEW_SCHEMA: >-
@@ -51,6 +54,10 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Wait for follow-up pushes
+        if: github.event.action == 'synchronize'
+        run: sleep "$PUSH_DEBOUNCE_SECONDS"
+
       - name: Check review round limit
         id: rounds
         env:
@@ -108,6 +115,7 @@ jobs:
             --numstat "${RUNNER_TEMP}/pr.numstat" \
             --prev-summary "${RUNNER_TEMP}/prev-summary.md" \
             --head-sha "$HEAD_SHA" \
+            --base-sha "$BASE_SHA" \
             --out "${CONTEXT_DIR}/plan.json"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/comments" \
             --jq '[.[] | {path, line, body}]' | jq -s 'add // []' > "${CONTEXT_DIR}/existing-comments.json"
@@ -169,11 +177,17 @@ jobs:
           FILES: ${{ toJSON(matrix.files) }}
         run: |
           printf '%s' "$FILES" > "${CONTEXT_DIR}/files.json"
-          jq -r '.[].path' "${CONTEXT_DIR}/files.json" | while IFS= read -r path; do
-            out="${CONTEXT_DIR}/diffs/${path}.diff"
-            mkdir -p "$(dirname "$out")"
-            git diff "${BASE_SHA}...${HEAD_SHA}" -- "$path" > "$out"
-          done
+          # diff_base null: full PR diff; otherwise only the changes after the last reviewed commit.
+          jq -j '.[] | .path, "\u0000", (.diff_base // ""), "\u0000"' "${CONTEXT_DIR}/files.json" |
+            while IFS= read -r -d '' path && IFS= read -r -d '' diff_base; do
+              out="${CONTEXT_DIR}/diffs/${path}.diff"
+              mkdir -p "$(dirname "$out")"
+              if [ -n "$diff_base" ]; then
+                git diff "$diff_base" "$HEAD_SHA" -- "$path" > "$out"
+              else
+                git diff "${BASE_SHA}...${HEAD_SHA}" -- "$path" > "$out"
+              fi
+            done
 
       - uses: anthropics/claude-code-action@v1
         id: claude
@@ -185,6 +199,8 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number }}
             SHARD: ${{ matrix.id }}
             REVIEW ROUND: ${{ needs.plan.outputs.round }}
+            PR BASE: ${{ env.BASE_SHA }}
+            PR HEAD: ${{ env.HEAD_SHA }}
 
             You review one shard of this pull request. The PR head commit is checked out at the
             workspace root. Review rules come from the BASE branch, checked out under `base/`.
@@ -194,7 +210,18 @@ jobs:
 
             Your files are listed in `.review-context/files.json` with their tier and changed line
             count. Review every one of them, and only them. There is no budget exception: work
-            through all of your files before you return.
+            through all of your files before you return. When a file's `diff_base` is set, its diff
+            holds only the changes made after that commit; earlier changes were reviewed in a
+            previous round, so do not re-review them, but read them in the workspace when needed
+            to judge the new changes. When `diff_base` is null, the diff is the whole PR change.
+
+            Other shards review the rest of the PR and cannot see your files, so cross-file
+            effects are yours to check. `.review-context/plan.json` describes the whole PR:
+            `pr_files` lists every file the PR changes against base with its changed line count,
+            and `shards` shows which shard reviews each file. Read another PR file's change with
+            `git diff <PR BASE>...<PR HEAD> -- <path>` and find callers or uses with Grep. Report
+            a finding only on a line of your own files; when the problem shows up in another file,
+            anchor it to the line of yours that causes it.
 
             1. Read `base/REVIEW.md` and `base/CLAUDE.md`. Read `base/docs/guides/ai-coding-guidelines.md`
                only when your files touch what it covers.
@@ -206,7 +233,12 @@ jobs:
                a. correctness: logic, edge cases, error handling, races, resource release
                b. the project's top quality priorities listed in base REVIEW.md "What Important means here"
                c. project rules: violations of base CLAUDE.md / REVIEW.md
-               d. tests and docs sync required by REVIEW.md "Always check"
+               d. tests and docs sync required by REVIEW.md "Always check": use `pr_files` to see
+                  whether the required test or doc is part of this PR; check a doc file against the
+                  code changes it describes, read with `git diff`
+               e. cross-file: when your files change or remove a function, class, constant, field
+                  or file, Grep the workspace for remaining callers and uses and check that they
+                  still match
             4. Verify every candidate before reporting it: re-read the exact code, try to disprove it,
                and keep it only if you can state a concrete input or state that produces a wrong result,
                crash, or rule violation. Drop style, formatting, and speculative findings.
@@ -227,6 +259,7 @@ jobs:
             paths in English. Do not post comments, modify files, push commits, or approve the PR.
           claude_args: >-
             --max-turns ${{ matrix.max_turns }}
+            ${{ matrix.model != '' && format('--model {0}', matrix.model) || '' }}
             --json-schema '${{ env.REVIEW_SCHEMA }}'
             --allowedTools "Bash(gh pr view:*),Bash(git diff:*),Read,Grep,Glob"
 
@@ -241,7 +274,11 @@ jobs:
           printf '%s' "$STRUCTURED" > "${out}/structured.json"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
             jq -c '[.[] | select(.type == "result")] | last
-              | {turns: .num_turns, cost_usd: .total_cost_usd, subtype: .subtype}' \
+              | {turns: .num_turns, subtype: .subtype, cost_usd: .total_cost_usd,
+                 input_tokens: .usage.input_tokens,
+                 output_tokens: .usage.output_tokens,
+                 cache_read_input_tokens: .usage.cache_read_input_tokens,
+                 cache_creation_input_tokens: .usage.cache_creation_input_tokens}' \
               "$EXECUTION_FILE" > "${out}/usage.json" || echo '{}' > "${out}/usage.json"
           else
             echo '{}' > "${out}/usage.json"
