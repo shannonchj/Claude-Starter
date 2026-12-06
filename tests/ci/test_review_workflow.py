@@ -71,3 +71,15 @@ def test_guide_describes_new_behaviour():
 def test_review_md_skips_ci_checked_items():
     do_not_report = REVIEW_MD.split("## Do not report", 1)[1].split("\n## ", 1)[0]
     assert "CI 已用確定性檢查擋下的項目" in do_not_report
+
+
+def test_guide_documents_setup_and_troubleshooting():
+    section = GUIDE.split("### PR 自動 review", 1)[1].split("\n## ", 1)[0]
+    for phrase in (
+        "https://github.com/apps/claude",
+        "/install-github-app",
+        "claude setup-token",
+        "Claude Code is not installed on this repository",
+        "排錯",
+    ):
+        assert phrase in section, phrase

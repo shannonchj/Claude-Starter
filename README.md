@@ -123,8 +123,8 @@ python3 init.py <stack> ../my-project [--force]
 - [ ] 填寫 `docs/architecture/overview.md`；新增其他文件時依 `docs/README.md` 的放置規則，並更新 `CLAUDE.md`「需要時再讀的文件」表格
 - [ ] 調整 `docs/guides/ai-coding-guidelines.md` §2 專案特有禁止事項、§6 文件同步對照
 - [ ] 調整 `REVIEW.md`：品質順序、專案特有的 Important 條件、不審查的目錄、`review-scope` 層級
-- [ ] 使用 GitHub PR review：
-  - 在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`（可用 `claude setup-token` 產生）
+- [ ] 使用 GitHub PR review（完整步驟與排錯見 `docs/guides/ai-coding-guidelines.md`「PR 自動 review」）：
+  - 安裝 Claude GitHub App 並在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`：執行 `/install-github-app`（不要選它提議的 review workflow），或手動安裝 https://github.com/apps/claude 再用 `claude setup-token` 產生 token；只設 secret 沒裝 App 會出現 401
   - `REVIEW.md` 要合併進 main 後才生效（規則讀 base 分支）
   - 每個 PR 自動跑最多 3 輪；要再跑一輪時移除後重新加上 `claude-review` label
   - 要擋合併：在 branch protection 把 `summary` 設為 required check（有檔案沒審完時會失敗）
