@@ -114,7 +114,7 @@ python3 init.py <stack> ../my-project [--force]
 4. 合併 `core/.claude/settings.json` 與 `stacks/<stack>/settings.stack.json`（權限清單去重、hooks 依事件合併）
 5. 複製 stack 的 `hooks/`、`skills/`、`agents/`（若有）到 `.claude/`
 6. 合併 `core/.gitignore` 與 `stacks/<stack>/gitignore`，只追加目標專案缺少的規則
-7. hooks 指令在 Windows 上產生為 `python -X utf8 ...`，其他平台為 `python3 -X utf8 ...`
+7. hooks 指令一律透過 `.claude/hooks/run_hook.sh` 啟動，由它在執行時尋找 Python 3，產生的 `settings.json` 與平台無關（見 `core/.claude/hooks/README.md`「啟動器」）
 
 ## 初始化後的檢查清單
 

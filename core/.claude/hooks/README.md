@@ -15,6 +15,27 @@
 
 因為「其他非 0」等同放行，安全用途的 hook 必須用 exit 2 阻擋，不可依賴例外造成的 exit 1。
 
+## 啟動器：run_hook.sh
+
+所有 hook 都用 `sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh <guard|soft> <script.py>` 啟動，不直接寫 `python` 或 `python3`。`settings.json` 會 commit 並在不同作業系統間共用，寫死直譯器名稱時，只有 `python3` 的 macOS 會出現 `python: command not found`（反之亦然）。找不到指令的 exit 127 對 PreToolUse 等同放行，安全 hook 會因此靜默失效。
+
+- 直譯器順序：環境變數 `CLAUDE_STARTER_PYTHON`（路徑不可含空白）→ macOS / Linux：`python3`、`python`；Windows（Git Bash）：`py -3`、`python`、`python3`。除了 macOS / Linux 的 `python3` 與 `CLAUDE_STARTER_PYTHON`，其他候選會先確認是 Python 3.9 以上，排除 Python 2 與 Microsoft Store 的假指令
+- `guard`（安全 hook）：找不到可用的 Python，或腳本異常結束（exit 不是 0 或 2）時 **exit 2 阻擋**，stderr 說明原因與修正方式
+- `soft`（格式化、通知等）：同樣情況 exit 0 放行，原因寫到 stderr
+- `.claude/hooks/.gitattributes` 讓 `*.sh` 固定為 LF；Windows 的 `core.autocrlf` 轉成 CRLF 時 `sh` 無法執行
+
+### 舊專案升級
+
+用舊版 claude-starter 產生的專案，`.claude/settings.json` 的 hook 指令是 `python3 -X utf8 ...` 或 `python -X utf8 ...`。升級方式：
+
+1. 從新版 starter 複製 `core/.claude/hooks/run_hook.sh` 與 `core/.claude/hooks/.gitattributes` 到專案的 `.claude/hooks/`
+2. 把 `.claude/settings.json`（與 `settings.local.json`）中的 hook 指令改為：
+   - PreToolUse 的安全 hook：`sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard <script>.py`
+   - 其他 hook：`sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft <script>.py`
+3. 在 Claude Code 執行 `/hooks` 確認指令已更新，再請 Claude 執行 `git push --force` 確認會被擋下
+
+只想先止血時，把 hook 指令的 `python ` 改成本機有的 `python3 `（或反過來）即可，但其他作業系統的成員仍會遇到同樣問題。
+
 | Hook | 事件 / matcher | 讀取欄位 | 輸入無法解析時 | 理由 |
 |---|---|---|---|---|
 | `block_dangerous_bash.py` | PreToolUse / `Bash` | `tool_input.command` | exit 2（fail-closed） | 安全 guard |
@@ -72,7 +93,7 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session_start.py",
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft session_start.py",
             "timeout": 10
           }
         ]
@@ -84,7 +105,7 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/notify.py",
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft notify.py",
             "timeout": 10
           }
         ]
@@ -94,7 +115,6 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
 }
 ```
 
-Windows 上把 `python3` 改成 `python`。
 
 | Hook | 做什麼 | 不做什麼 |
 |---|---|---|

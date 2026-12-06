@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -X utf8 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/ruff_format.py",
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft ruff_format.py",
             "timeout": 60
           }
         ]

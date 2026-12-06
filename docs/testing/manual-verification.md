@@ -26,6 +26,7 @@
 | M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
 | M19 | session-notification-hooks AC22 | SessionStart 提示進入 context | 依 hooks README 在 `.claude/settings.local.json` 啟用，開新 session 直接問「目前在哪個 branch？」 | Claude 不執行工具即答出正確 branch | [ ] |
 | M20 | session-notification-hooks AC23 | macOS 系統通知 | 啟用 Notification 後讓 Claude 執行需要權限確認的工具 | 出現標題 Claude Code、內容「Claude Code 需要你的確認」的系統通知 | [ ] |
+| M25 | hook-python-launcher AC12 | Windows 上的 hook 啟動器 | Windows（Git Bash）套用 starter 的 tmp 專案，請 Claude 執行 `git push --force origin x` 與 `git status`；再把 PATH 中的 Python 移除（或設 `CLAUDE_STARTER_PYTHON` 為不存在的路徑）重試 | 前者被擋、後者放行；沒有 Python 時兩者都被擋且訊息提示安裝 Python 或設定 `CLAUDE_STARTER_PYTHON`；記錄實際使用的直譯器（`py -3` / `python`） | [ ] |
 
 
 # 手動驗證結果
