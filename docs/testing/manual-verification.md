@@ -26,6 +26,7 @@
 | M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
 | M19 | session-notification-hooks AC22 | SessionStart 提示進入 context | 依 hooks README 在 `.claude/settings.local.json` 啟用，開新 session 直接問「目前在哪個 branch？」 | Claude 不執行工具即答出正確 branch | [ ] |
 | M20 | session-notification-hooks AC23 | macOS 系統通知 | 啟用 Notification 後讓 Claude 執行需要權限確認的工具 | 出現標題 Claude Code、內容「Claude Code 需要你的確認」的系統通知 | [ ] |
+| M24 | review-workflow-upgrade AC15 | PR review 增量輪與 push 防抖 | 套用 starter 的專案設定 `CLAUDE_CODE_OAUTH_TOKEN` 後開 PR；第 1 輪跑完後 push 一個小修改，3 分鐘內再 push 一次 | 第 1 輪為完整審查；兩次 push 只跑一輪（前一輪被取消）；第 2 輪 summary 範圍為「增量」且只審新變更；附 run URL | [ ] |
 
 
 # 手動驗證結果

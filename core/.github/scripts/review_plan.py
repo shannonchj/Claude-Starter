@@ -30,6 +30,13 @@ class ShardLimits:
 DEEP = ShardLimits(max_files=6, max_lines=1500, turns_per_file=8)
 LIGHT = ShardLimits(max_files=15, max_lines=4000, turns_per_file=4)
 LIGHT_TIERS = {3, 4}
+# Light-only shards just check coverage and doc sync, so a cheaper model is enough.
+# Shards with any deep file keep the action's default model.
+LIGHT_MODEL = "sonnet"
+# Each shard costs about $0.065 even with one file, so a shard under this many changed
+# lines is folded into a neighbour, which may then go SMALL_SHARD_FILES over max_files.
+SMALL_SHARD_LINES = 200
+SMALL_SHARD_FILES = 2
 BASE_TURNS = 20
 LINES_PER_EXTRA_TURN = 100
 MAX_TURNS = 120
@@ -46,6 +53,15 @@ class ReviewFile:
     path: str
     tier: int
     lines: int
+    # None: diff against the PR base; otherwise only the changes after this commit.
+    diff_base: str | None = None
+
+
+@dataclass(frozen=True)
+class Incremental:
+    reviewed_sha: str
+    since: dict[str, int | None]
+    previous: set[str]
 
 
 def parse_scope(review_md: str) -> list[tuple[str, str]]:
@@ -97,22 +113,48 @@ def parse_state(summary: str) -> tuple[str | None, list[str]]:
     return state.get("reviewed_sha"), list(state.get("pending", []))
 
 
-def changed_since(sha: str, head_sha: str) -> set[str] | None:
+def git_numstat(*revs: str) -> list[ChangedFile] | None:
     result = subprocess.run(
-        ["git", "diff", "--name-only", "-z", "--no-renames", sha, head_sha],
+        ["git", "diff", "--numstat", "-z", "--no-renames", *revs],
         capture_output=True,
         text=True,
         check=False,
     )
     if result.returncode != 0:
+        log.warning("git diff %s failed: %s", " ".join(revs), result.stderr.strip())
+        return None
+    return parse_numstat(result.stdout)
+
+
+def is_ancestor(sha: str, head_sha: str) -> bool:
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", sha, head_sha],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def load_incremental(reviewed_sha: str, head_sha: str, base_sha: str) -> Incremental | None:
+    """Changes after the last reviewed commit, or None to fall back to a full review."""
+    if not is_ancestor(reviewed_sha, head_sha):
         log.warning(
-            "cannot diff %s..%s, falling back to full review: %s",
-            sha,
+            "%s is not an ancestor of %s (force-push or rebase), falling back to full review",
+            reviewed_sha,
             head_sha,
-            result.stderr.strip(),
         )
         return None
-    return {p for p in result.stdout.split("\0") if p}
+    since = git_numstat(reviewed_sha, head_sha)
+    previous = git_numstat(f"{base_sha}...{reviewed_sha}")
+    if since is None or previous is None:
+        log.warning("cannot compute incremental diff, falling back to full review")
+        return None
+    return Incremental(
+        reviewed_sha=reviewed_sha,
+        since={f.path: f.lines for f in since},
+        previous={f.path for f in previous},
+    )
 
 
 def limits_for(tier: int) -> ShardLimits:
@@ -140,11 +182,46 @@ def shard(files: list[ReviewFile]) -> list[list[ReviewFile]]:
     return shards
 
 
+def shard_limits(files: list[ReviewFile]) -> ShardLimits:
+    """A shard holding any deep file is limited and reviewed as a deep shard."""
+    return DEEP if any(limits_for(f.tier) is DEEP for f in files) else LIGHT
+
+
+def can_merge(a: list[ReviewFile], b: list[ReviewFile]) -> bool:
+    limits = shard_limits(a + b)
+    return (
+        len(a) + len(b) <= limits.max_files + SMALL_SHARD_FILES
+        and sum(f.lines for f in a + b) <= limits.max_lines
+    )
+
+
+def merge_small(shards: list[list[ReviewFile]]) -> list[list[ReviewFile]]:
+    """Fold each small shard into the previous shard, or the next one when it is first."""
+    out: list[list[ReviewFile]] = []
+    pending = list(shards)
+    while pending:
+        s = pending.pop(0)
+        if sum(f.lines for f in s) < SMALL_SHARD_LINES:
+            if out and can_merge(out[-1], s):
+                out[-1] = out[-1] + s
+                continue
+            if not out and pending and can_merge(s, pending[0]):
+                pending[0] = s + pending[0]
+                continue
+        out.append(s)
+    return out
+
+
 def max_turns(files: list[ReviewFile]) -> int:
     lines = sum(f.lines for f in files)
-    per_file = limits_for(files[0].tier).turns_per_file
-    turns = BASE_TURNS + per_file * len(files) + lines // LINES_PER_EXTRA_TURN
+    per_file = sum(limits_for(f.tier).turns_per_file for f in files)
+    turns = BASE_TURNS + per_file + lines // LINES_PER_EXTRA_TURN
     return min(turns, MAX_TURNS)
+
+
+def model_for(files: list[ReviewFile]) -> str:
+    """Empty string keeps the action's default model."""
+    return LIGHT_MODEL if shard_limits(files) is LIGHT else ""
 
 
 def build_plan(
@@ -153,15 +230,16 @@ def build_plan(
     prev_summary: str | None,
     head_sha: str | None,
     full: bool,
+    base_sha: str | None = None,
 ) -> dict[str, object]:
     rules = parse_scope(review_md)
     changed = parse_numstat(numstat)
 
     reviewed_sha, pending = parse_state(prev_summary) if prev_summary else (None, [])
-    since: set[str] | None = None
-    if not full and reviewed_sha and head_sha:
-        since = changed_since(reviewed_sha, head_sha)
-    mode = "incremental" if since is not None else "full"
+    inc: Incremental | None = None
+    if not full and reviewed_sha and head_sha and base_sha:
+        inc = load_incremental(reviewed_sha, head_sha, base_sha)
+    mode = "incremental" if inc is not None else "full"
 
     excluded: list[dict[str, str]] = []
     to_review: list[ReviewFile] = []
@@ -173,18 +251,36 @@ def build_plan(
             excluded.append({"path": f.path, "reason": "binary"})
         elif key is None:
             raise ValueError(f"no review-scope rule matches {f.path!r}; add a catch-all rule")
-        elif since is None or f.path in since or f.path in pending:
+        elif inc is None or f.path in pending or f.path not in inc.previous:
             to_review.append(ReviewFile(f.path, int(key), f.lines))
+        elif f.path in inc.since:
+            lines = inc.since[f.path]
+            to_review.append(
+                ReviewFile(
+                    f.path,
+                    int(key),
+                    f.lines if lines is None else lines,
+                    diff_base=inc.reviewed_sha,
+                )
+            )
 
-    shards = shard(to_review)
+    shards = merge_small(shard(to_review))
     return {
         "mode": mode,
-        "since_sha": reviewed_sha if mode == "incremental" else None,
+        "since_sha": inc.reviewed_sha if inc is not None else None,
         "count": len(to_review),
         "to_review": [f.path for f in to_review],
+        # Every file the PR changes against base, so each shard can see what lies outside it
+        # (callers, docs) even in incremental rounds where to_review is only the new changes.
+        "pr_files": [asdict(f) for f in changed],
         "excluded": excluded,
         "shards": [
-            {"id": f"s{i}", "max_turns": max_turns(s), "files": [asdict(f) for f in s]}
+            {
+                "id": f"s{i}",
+                "max_turns": max_turns(s),
+                "model": model_for(s),
+                "files": [asdict(f) for f in s],
+            }
             for i, s in enumerate(shards, start=1)
         ],
     }
@@ -206,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
         help="body of the latest Claude review summary comment",
     )
     parser.add_argument("--head-sha", help="PR head commit, used for incremental rounds")
+    parser.add_argument("--base-sha", help="PR base commit, used for incremental rounds")
     parser.add_argument(
         "--full",
         action="store_true",
@@ -226,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         prev_summary=prev,
         head_sha=args.head_sha,
         full=args.full,
+        base_sha=args.base_sha,
     )
     args.out.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
     log.info(

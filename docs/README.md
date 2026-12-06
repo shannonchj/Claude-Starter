@@ -14,6 +14,7 @@
 | 4 MCP Integrations | [specs/2026-11-29-mcp-integrations.md](specs/2026-11-29-mcp-integrations.md) | 完成 | M16–M17 |
 | 5 Skill Evaluation | [specs/2026-11-29-skill-evals.md](specs/2026-11-29-skill-evals.md) | 完成 | M18 |
 | 6 Session / Notification Hooks | [specs/2026-11-29-session-notification-hooks.md](specs/2026-11-29-session-notification-hooks.md) | 完成 | M19–M20 |
+| PR 自動 review 升級（逐檔增量、合併小分片、跨檔檢查、失敗輪） | [specs/2026-12-06-review-workflow-upgrade.md](specs/2026-12-06-review-workflow-upgrade.md) | 完成 | M24 |
 | 7 Generator `--validate` / `--dry-run` | 尚未規劃（見 template-hardening spec 的 roadmap） | — | — |
 
 ## 其他
