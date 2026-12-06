@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 
 from conftest import REPO
 
@@ -83,3 +84,76 @@ def test_guide_documents_setup_and_troubleshooting():
         "排錯",
     ):
         assert phrase in section, phrase
+
+
+# ---- claude-starter 自己的 PR review（根目錄副本） ----
+
+ROOT_WORKFLOW = (REPO / ".github" / "workflows" / "claude-code-review.yml").read_text(
+    encoding="utf-8"
+)
+ROOT_REVIEW_MD = (REPO / "REVIEW.md").read_text(encoding="utf-8")
+
+
+def test_core_workflow_uses_scripts_dir_variable():
+    assert "  REVIEW_SCRIPTS: .github/scripts\n" in WORKFLOW
+    assert 'python "${REVIEW_SCRIPTS}/review_plan.py"' in WORKFLOW
+    assert 'python "${REVIEW_SCRIPTS}/review_summary.py"' in WORKFLOW
+    assert "sparse-checkout: ${{ env.REVIEW_SCRIPTS }}" in WORKFLOW
+    assert "python .github/scripts/" not in WORKFLOW
+
+
+def test_root_workflow_in_sync_with_core():
+    """根目錄副本只允許開頭註解與 REVIEW_SCRIPTS 不同。"""
+    root = [line for line in ROOT_WORKFLOW.splitlines() if not line.startswith("#")]
+    assert "  REVIEW_SCRIPTS: core/.github/scripts" in root
+    root = [
+        "  REVIEW_SCRIPTS: .github/scripts"
+        if line == "  REVIEW_SCRIPTS: core/.github/scripts"
+        else line
+        for line in root
+    ]
+    assert root == WORKFLOW.splitlines()
+
+
+def _plan_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "review_plan_root", CORE / ".github" / "scripts" / "review_plan.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclass 需要從 sys.modules 找到模組
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_root_review_scope_tiers():
+    rp = _plan_module()
+    rules = rp.parse_scope(ROOT_REVIEW_MD)
+    assert rules[-1] == ("2", "*")
+    expected = {
+        "uv.lock": "exclude",
+        "src/claude_starter/cli.py": "1",
+        "init.py": "1",
+        "scripts/verify.py": "1",
+        "core/.claude/hooks/run_hook.sh": "1",
+        "stacks/python-fastapi/hooks/ruff_format.py": "1",
+        "core/.github/scripts/review_plan.py": "1",
+        ".github/workflows/ci.yml": "1",
+        "tests/ci/test_review_plan.py": "3",
+        "core/docs/guides/ai-coding-guidelines.md": "4",
+        "docs/specs/x.md": "4",
+        "core/.claude/skills/review-changes/SKILL.md": "2",
+        "core/REVIEW.md": "2",
+        "stacks/python-fastapi/settings.stack.json": "2",
+        "README.md": "4",
+        "pyproject.toml": "2",
+    }
+    for path, tier in expected.items():
+        assert rp.classify(path, rules) == tier, path
+
+
+def test_root_review_md_is_not_the_template():
+    assert "<例如" not in ROOT_REVIEW_MD
+    for section in ("## What Important means here", "## Do not report", "## Always check"):
+        assert section in ROOT_REVIEW_MD
