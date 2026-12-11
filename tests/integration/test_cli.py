@@ -14,8 +14,7 @@ REAL_FILES = [
     ".claude/hooks/block_dangerous_bash.py",
     ".claude/hooks/protect_files.py",
     ".claude/hooks/ruff_format.py",
-    ".claude/hooks/session_start.py",
-    ".claude/hooks/notify.py",
+    ".claude/settings.local.json.example",
     ".claude/skills/plan-feature/SKILL.md",
     ".claude/skills/progress/SKILL.md",
     ".claude/skills/review-changes/SKILL.md",
@@ -242,3 +241,69 @@ def test_force_keeps_custom_gitignore(fake_templates, tmp_path):
     assert cli.main(["--target", str(target), "--force"]) == 0
     text = (target / ".gitignore").read_text(encoding="utf-8")
     assert "my-rule/" in text and ".env" in text
+
+
+# ---- 選用 hooks（D1、D2）與 stack rules / agents（F2）----
+
+
+OPTIONAL = (".claude/hooks/notify.py", ".claude/hooks/session_start.py")
+
+
+def test_optional_hooks_not_copied_by_default(real_target):
+    for rel in OPTIONAL:
+        assert not (real_target / rel).exists(), rel
+    assert not (real_target / ".claude" / "settings.local.json").exists()
+
+
+@pytest.mark.parametrize(
+    "flags,scripts,events",
+    [
+        (["--with-notify"], ["notify.py"], {"Notification"}),
+        (["--with-session-start"], ["session_start.py"], {"SessionStart"}),
+        (
+            ["--with-notify", "--with-session-start"],
+            ["notify.py", "session_start.py"],
+            {"Notification", "SessionStart"},
+        ),
+    ],
+)
+def test_optional_hooks_registered(tmp_path, flags, scripts, events):
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target), *flags]) == 0
+    hooks = target / ".claude" / "hooks"
+    present = {p.name for p in hooks.glob("*.py")}
+    for script in ("notify.py", "session_start.py"):
+        assert (script in present) == (script in scripts), script
+    local = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    assert set(local["hooks"]) == events
+    registered = {hook_script(h) for _, h in hook_commands(local)}
+    assert registered == set(scripts)
+    assert ".claude/settings.local.json" in (target / ".gitignore").read_text(encoding="utf-8")
+    shared = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert not events & set(shared["hooks"])
+
+
+def test_optional_hooks_merge_existing_local(tmp_path):
+    target = tmp_path / "proj"
+    write(
+        target / ".claude" / "settings.local.json",
+        json.dumps({"permissions": {"allow": ["Bash(make:*)"]}}),
+    )
+    assert cli.main(["--target", str(target), "--with-session-start"]) == 0
+    local = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    assert local["permissions"]["allow"] == ["Bash(make:*)"]
+    assert "SessionStart" in local["hooks"]
+    assert cli.main(["--target", str(target), "--with-session-start"]) == 0
+    again = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    assert again == local
+
+
+def test_stack_rules_and_agents_copied(fake_templates, tmp_path):
+    write(
+        fake_templates / "stacks" / "demo" / "rules" / "db.md",
+        "---\npaths:\n  - db/**\n---\n- rule\n",
+    )
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target)]) == 0
+    assert (target / ".claude" / "rules" / "db.md").is_file()
+    assert (target / ".claude" / "agents" / "demo-agent.md").is_file()

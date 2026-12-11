@@ -29,6 +29,12 @@ MARKER = "<!-- @@STACK@@ -->"
 # 與 core/.github/scripts/review_plan.py 的 SCOPE_BLOCK 相同
 SCOPE_BLOCK = re.compile(r"^```review-scope[ \t]*\r?\n(.*?)^```", re.MULTILINE | re.DOTALL)
 DEFAULT_STACK = "python-fastapi"
+# 選用 hook：預設不複製；指定時複製腳本並註冊到 .claude/settings.local.json（不進 git）
+OPTIONAL_HOOKS = {
+    "notify": ("notify.py", "Notification"),
+    "session-start": ("session_start.py", "SessionStart"),
+}
+LOCAL_EXAMPLE = ".claude/settings.local.json.example"
 
 
 def available_stacks():
@@ -249,7 +255,34 @@ def print_stacks():
         print(f"  - {name}{'（預設）' if name == DEFAULT_STACK else ''}")
 
 
-def apply(stack: str, target_dir: str, force: bool) -> int:
+def optional_local_settings(selected) -> dict:
+    """從 settings.local.json.example 取出指定選用 hook 的註冊段落。"""
+    example = json.loads((CORE / LOCAL_EXAMPLE).read_text(encoding="utf-8"))
+    events = {OPTIONAL_HOOKS[name][1] for name in selected}
+    return {"hooks": {e: v for e, v in example.get("hooks", {}).items() if e in events}}
+
+
+def install_optional_hooks(target: Path, selected, force: bool):
+    for name in selected:
+        script = OPTIONAL_HOOKS[name][0]
+        dst = target / ".claude" / "hooks" / script
+        if dst.exists() and not force:
+            print(f"  略過（已存在）：.claude/hooks/{script}")
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(CORE / ".claude" / "hooks" / script, dst)
+            print(f"  複製：.claude/hooks/{script}")
+    local_path = target / ".claude" / "settings.local.json"
+    current = json.loads(local_path.read_text(encoding="utf-8")) if local_path.exists() else {}
+    merged = merge_settings(current, optional_local_settings(selected))
+    if merged != current:
+        local_path.write_text(
+            json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print("  更新：.claude/settings.local.json（註冊選用 hooks，不進 git）")
+
+
+def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     """把 core + stack 套用到 target_dir；回傳 exit code。"""
     stack_dir = STACKS / stack
     if not stack_dir.is_dir() or stack.startswith("_"):
@@ -268,7 +301,8 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
         CORE,
         target,
         force,
-        skip={"CLAUDE.base.md", "REVIEW.md", ".claude/settings.json", ".gitignore"},
+        skip={"CLAUDE.base.md", "REVIEW.md", ".claude/settings.json", ".gitignore"}
+        | {f".claude/hooks/{script}" for script, _ in OPTIONAL_HOOKS.values()},
     )
     for f in copied:
         print(f"  複製：{f}")
@@ -302,8 +336,12 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
         ".claude/settings.json",
     )
 
-    # 4. 複製 stack 的 hooks / skills / agents
-    for sub in ("hooks", "skills", "agents"):
+    # 3b. 選用 hooks（--with-notify、--with-session-start）
+    if optional:
+        install_optional_hooks(target, optional, force)
+
+    # 4. 複製 stack 的 hooks / skills / agents / rules（rules 為路徑範圍規則，放到 .claude/rules/）
+    for sub in ("hooks", "skills", "agents", "rules"):
         src = stack_dir / sub
         if src.is_dir():
             c, s = copy_tree(src, target / ".claude" / sub, force)
@@ -320,6 +358,12 @@ def apply(stack: str, target_dir: str, force: bool) -> int:
 
     # 5. .gitignore：合併 core 與 stack 的規則，只追加目標專案缺少的行
     merge_gitignore(target, [CORE / ".gitignore", stack_dir / "gitignore"])
+    if optional:
+        ignored = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
+        if ".claude/settings.local.json" not in ignored:
+            print(
+                "  警告：.gitignore 沒有 .claude/settings.local.json，請手動加入", file=sys.stderr
+            )
 
     print("\n完成。接下來：")
     print(
@@ -345,11 +389,26 @@ def main(argv=None) -> int:
     parser.add_argument("--target", default=".", help="目標專案路徑（預設為目前所在資料夾）")
     parser.add_argument("--force", action="store_true", help="覆蓋已存在的檔案")
     parser.add_argument("--list", action="store_true", help="列出可用技術棧")
+    parser.add_argument(
+        "--with-notify",
+        action="store_true",
+        help="複製 notify.py 並註冊到 .claude/settings.local.json（不支援 Windows）",
+    )
+    parser.add_argument(
+        "--with-session-start",
+        action="store_true",
+        help="複製 session_start.py 並註冊到 .claude/settings.local.json",
+    )
     args = parser.parse_args(argv)
     if args.list:
         print_stacks()
         return 0
-    return apply(args.stack, args.target, args.force)
+    optional = [
+        name
+        for name, flag in (("notify", args.with_notify), ("session-start", args.with_session_start))
+        if flag
+    ]
+    return apply(args.stack, args.target, args.force, optional)
 
 
 if __name__ == "__main__":
