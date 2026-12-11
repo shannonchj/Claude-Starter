@@ -5,6 +5,7 @@
 所以 Windows 原生環境也能運作。只用標準庫。
 
 - 檔案工具（Read/Edit/MultiEdit/Write/NotebookEdit/Grep/Glob）：比對 file_path、path、pattern、glob
+  （Grep 的 pattern 是搜尋文字，不是路徑，不比對）
 - Bash / PowerShell：把指令字串切成 token，任何 token 命中機密路徑就阻擋，不分讀取方式
   （cat、type、Get-Content、head、tail、less、more、copy、cp、python -c、node -e…）
 - 例外：.env.example、.env.sample、.env.template
@@ -127,6 +128,8 @@ def check(data, extra_dirs):
         return
 
     for key in FILE_KEYS:
+        if tool == "Grep" and key == "pattern":
+            continue
         value = tool_input.get(key)
         if isinstance(value, str) and value and is_secret(value, extra_dirs):
             block(

@@ -86,6 +86,28 @@ def test_verify_continues_and_summarizes(mini_repo):
     assert "test: NOT RUN" in summary
 
 
+@pytest.mark.parametrize("broken", ["claude-starter.json", "settings.json"])
+def test_user_drift_error_only_warns(mini_repo, tmp_path, broken):
+    home = tmp_path / "claude-home"
+    write(home / "claude-starter.json", '{"python": "py"}')
+    write(home / broken, "{壞掉")
+    env = dict(os.environ, VERIFY_SKIP="test,validate-template", VERIFY_ROOT=str(mini_repo))
+    env["CLAUDE_CONFIG_DIR"] = str(home)
+    env.pop("CI", None)
+    r = subprocess.run(
+        [sys.executable, "-X", "utf8", str(SCRIPT), "verify"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        timeout=300,
+        check=False,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "== 摘要 ==" in r.stdout
+    assert "user-drift: WARN（檢查失敗" in r.stdout
+
+
 def test_unknown_task():
     r = verify("nope")
     assert r.returncode == 2

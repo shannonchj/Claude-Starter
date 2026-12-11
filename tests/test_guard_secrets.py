@@ -99,6 +99,10 @@ def test_windows_paths_case_insensitive(path):
         ("Grep", "path", "secrets", 2),
         ("Grep", "path", "src", 0),
         ("Grep", "glob", "*.pem", 2),
+        # Grep 的 pattern 是搜尋文字，不是路徑；Glob 的 pattern 才是路徑
+        ("Grep", "pattern", "secrets", 0),
+        ("Grep", "pattern", "api.key", 0),
+        ("Glob", "pattern", "secrets/*", 2),
         ("Glob", "pattern", "**/.env", 2),
         ("Glob", "pattern", "**/*.py", 0),
         ("Glob", "path", "~/.ssh", 2),
@@ -107,6 +111,11 @@ def test_windows_paths_case_insensitive(path):
 )
 def test_search_tools(tool, key, value, code):
     assert file_call(tool, value, key=key).returncode == code
+
+
+def test_grep_still_checks_path_when_pattern_given():
+    payload = {"tool_name": "Grep", "tool_input": {"pattern": "TOKEN", "path": ".env"}}
+    assert run_hook(HOOK, payload).returncode == 2
 
 
 BLOCKED_COMMANDS = [

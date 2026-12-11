@@ -161,7 +161,9 @@ def install(changes, home: Path, assume_yes: bool, stamp: str):
             try:
                 rel = target.relative_to(home)
             except ValueError:
-                rel = Path("workspace", *Path(target).parts[1:])
+                # 先 resolve：相對路徑的第一段是真實資料夾名稱，不是磁碟代號
+                full = target.resolve()
+                rel = Path("workspace") / full.relative_to(full.anchor)
             dest = backup / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(target, dest)

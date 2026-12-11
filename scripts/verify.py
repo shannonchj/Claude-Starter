@@ -86,10 +86,14 @@ def user_drift():
         print("user-drift: SKIPPED（CI 或 VERIFY_SKIP）", flush=True)
         return "SKIPPED"
     script = Path(__file__).resolve().parent / "install_user.py"
-    spec = importlib.util.spec_from_file_location("install_user", script)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    changes = module.drift()
+    try:
+        spec = importlib.util.spec_from_file_location("install_user", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        changes = module.drift()
+    except Exception as exc:  # noqa: BLE001 本機設定損壞或 user/ 缺檔只警告，不影響 verify 結果
+        print(f"user-drift: WARN（檢查失敗：{exc!r}）", flush=True)
+        return "WARN"
     if changes is None:
         print("user-drift: SKIPPED（本機沒有 install_user.py 的部署紀錄）", flush=True)
         return "SKIPPED"

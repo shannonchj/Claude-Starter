@@ -155,6 +155,17 @@ def test_workspace_deploy_and_drift(home, tmp_path, fake_workspace_src):
     assert iu.drift(home) == [iu.posix(ws / "00_Projects" / "02_Work" / "CLAUDE.md")]
 
 
+def test_relative_workspace_backup_keeps_full_path(home, tmp_path, fake_workspace_src, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "ws" / "00_Projects" / "02_Work" / "CLAUDE.md"
+    write(target, "舊內容\n")
+    assert run(home, "--workspace", "ws") == 0
+    backup = next(home.glob("backup-*"))
+    full = target.resolve()
+    saved = backup / "workspace" / full.relative_to(full.anchor)
+    assert saved.read_text(encoding="utf-8") == "舊內容\n"
+
+
 def test_missing_workspace_source(home, tmp_path, monkeypatch):
     monkeypatch.setattr(iu, "WORKSPACE_SRC", tmp_path / "none")
     (tmp_path / "ws").mkdir()
