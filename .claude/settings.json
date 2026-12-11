@@ -4,7 +4,6 @@
     "allow": [
       "Bash(python scripts/verify.py:*)",
       "Bash(uv run python scripts/verify.py:*)",
-      "Bash(git status)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
