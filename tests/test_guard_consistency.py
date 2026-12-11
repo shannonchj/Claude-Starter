@@ -80,3 +80,16 @@ def test_project_deny_covers_user_secret_patterns(settings):
 def test_env_example_not_denied(settings):
     deny = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["deny"]
     assert not [r for r in deny if ".env*" in r or ".env.*)" in r], deny
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [REPO / "core" / ".claude" / "settings.json", REPO / ".claude" / "settings.json"],
+    ids=["core", "repo"],
+)
+def test_git_branch_allow_is_exact(settings):
+    """前綴比對擋不住寫入：`git branch --list --no-list -D x` 會刪除分支。"""
+    allow = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"]
+    branch = [r for r in allow if r.startswith("Bash(git branch")]
+    assert branch
+    assert not [r for r in branch if "*" in r], branch
