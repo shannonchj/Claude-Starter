@@ -33,28 +33,30 @@
 | 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
 | PR review 規則（`/review-changes` 與 GitHub review 共用） | `REVIEW.md` |
 | 權限、sandbox、hook 的安全定位與限制 | `docs/security/security-model.md`、`.claude/hooks/README.md` |
+| commit、push、開 PR（授權範圍與流程） | `/ship-pr`（`.claude/skills/ship-pr/SKILL.md`） |
 | **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |
 
 ## 核心規則
 - 任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問我
-- `/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
 - 不讀取、不連接 production 憑證與資料庫；本地測試 DB 使用專用帳號與可重建的資料
 - 不可猜測第三方 API、設定或 enum；查不到就列出待確認事項，或寫小腳本實測
 - 一次只做一個可驗收的功能；改了欄位、規格、測試流程或架構，要同步更新 `docs/`
 - 單元測試不可依賴外部服務或實機；沒實際跑過的測試不可回報為通過
-- 不讀取、不修改 `.env`、金鑰、憑證（`.env.example` 例外：可讀寫，新增設定項時同步更新，只放佔位值）
+- 不讀取、不修改 `.env`、`.env.*`、`*.pem`、`*.key`、`secrets/`、`~/.ssh`、`~/.aws` 等機密（`.env.example`、`.env.sample`、`.env.template` 例外：可讀寫，新增設定項時同步更新，只放佔位值）
 - 未經詢問不新增或升級依賴，不手動編輯 lockfile
-- 用 logging 不用 print；不加多餘註解與沒被要求的功能；需求不確定時先提問
+- 預設不啟用 MCP；需要時參考 `docs/integrations/mcp/`，只使用 readonly 範例，憑證放在環境變數，不要寫進 `.mcp.json`
+- 用 logging 不用 print；不加多餘註解與沒被要求的功能
 
 ## Git
-- 分支 `feat/`、`fix/`、`chore/<主題>`；不可直接 push 到 main，一律開 PR；Conventional Commits
+- 分支 `feat/`、`fix/`、`chore/<主題>`；不可直接 push 到 main，一律開 PR
+- 動手改程式碼前若在 main / master，先 `git switch -c <分支>` 再開始；已在功能分支就沿用
+- commit 前若任務進度有變，先更新 `docs/progress.md`（規則見 `/progress`），放進同一個 commit
+- commit 訊息使用英文，遵循 Conventional Commits
 - 不進 git：<資料、產出物、授權不可轉讓的檔案>
 
 ## 工作方式
-- 較大的改動先用 Plan mode 提出計畫，確認後再實作
 - 檢查指令以「Quality Gate」為唯一來源；缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過
 - 完成前交給 verifier subagent 執行 Quality Gate；Status 為 PASS 才算完成，FAIL 時修正後重新驗證；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
 - 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
 - 大範圍查第三方套件原始碼（`.venv/`、`node_modules/` 等）交給 researcher subagent，只回傳結論；主對話不自己逐檔閱讀
 - 委派 subagent 依 `docs/agents/`：委派格式見 task contract，平行與選用規則見 delegation guidelines
-- 回覆使用繁體中文；程式碼、識別名稱、commit 訊息使用英文

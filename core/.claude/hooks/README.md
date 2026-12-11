@@ -17,6 +17,8 @@
 
 ## 啟動器：run_hook.sh
 
+**需求：`sh`。** Windows 需要安裝 Git for Windows（Claude Code 在 Windows 上本來就需要 Git Bash）。找不到 `sh` 時 hook 指令 exit 127，PreToolUse 會被當成放行，安全 hook 靜默失效；全域層的 `check_env.py`（`scripts/install_user.py` 安裝）會在 session 開始時偵測並警告，全域的 `guard_secrets.py` 不經過 `sh`，仍會保護機密檔。
+
 所有 hook 都用 `sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh <guard|soft> <script.py>` 啟動，不直接寫 `python` 或 `python3`。`settings.json` 會 commit 並在不同作業系統間共用，寫死直譯器名稱時，只有 `python3` 的 macOS 會出現 `python: command not found`（反之亦然）。找不到指令的 exit 127 對 PreToolUse 等同放行，安全 hook 會因此靜默失效。
 
 - 直譯器順序：環境變數 `CLAUDE_STARTER_PYTHON`（路徑不可含空白）→ macOS / Linux：`python3`、`python`；Windows（Git Bash）：`py -3`、`python`、`python3`。除了 macOS / Linux 的 `python3` 與 `CLAUDE_STARTER_PYTHON`，其他候選會先確認是 Python 3.9 以上，排除 Python 2 與 Microsoft Store 的假指令
@@ -82,39 +84,16 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
 
 ## 可選 hooks（預設不啟用）
 
-`session_start.py` 與 `notify.py` 已複製到 `.claude/hooks/`，但**沒有註冊**在共用的 `settings.json`。需要時放進個人的 `.claude/settings.local.json`（不進 git；各層 settings 的 hooks 會合併，不會取代專案的 hooks）：
+`session_start.py` 與 `notify.py` **預設不複製**到專案（「複製到專案就要註冊，不註冊就不複製」）。需要時用產生器參數：
 
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "matcher": "startup|resume|clear|compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft session_start.py",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "Notification": [
-      {
-        "matcher": "permission_prompt|idle_prompt",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft notify.py",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  }
-}
+```bash
+claude-starter --with-session-start          # 複製 session_start.py
+claude-starter --with-notify                 # 複製 notify.py（Windows 不支援通知，見下表）
 ```
 
+指定的腳本會複製到 `.claude/hooks/`，並註冊到個人的 `.claude/settings.local.json`（不進 git，已列在 `.gitignore`；各層 settings 的 hooks 會合併，不會取代專案的 hooks）。註冊內容來自 `.claude/settings.local.json.example`，也可以手動複製該檔使用。
+
+Windows 使用者需要通知時，改用全域層（`~/.claude/settings.json`）的通知 hook，不要用 `notify.py`。
 
 | Hook | 做什麼 | 不做什麼 |
 |---|---|---|

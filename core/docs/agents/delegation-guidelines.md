@@ -23,3 +23,5 @@
 | security-reviewer | 安全審查 | diff 涉及認證授權、憑證、輸入、查詢、外部 API、secrets、migration、權限、部署 | 文件、樣式、與安全無關的修改 | 否 |
 | test-writer | 撰寫與執行測試 | 補測試、TDD 先寫失敗測試 | 只需要跑既有測試（用 verifier） | 是（只改測試） |
 | verifier | 執行 Quality Gate 並回報證據 | 宣稱完成前、`/review-changes` | 還在實作中途 | 否 |
+
+技術棧可以另外提供專屬 agent（放在 `.claude/agents/`，觸發條件寫在 `CLAUDE.md`「技術棧規則」），例如 python-fastapi 的 migration-reviewer：修改 `alembic/versions/` 時使用，唯讀；與 security-reviewer 都適用時可以平行執行。

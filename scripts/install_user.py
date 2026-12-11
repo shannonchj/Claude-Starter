@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""把 user/ 的全域設定（與選用的 workspace 資料夾設定）部署到本機。user/ 是唯一來源。
+
+用法（建議用系統 Python 執行，hook 指令會寫入這個直譯器的絕對路徑）：
+    py -3 scripts/install_user.py diff [--workspace <Workspace 路徑>]
+    py -3 scripts/install_user.py install [--workspace <Workspace 路徑>] [--yes]
+
+部署內容：
+    user/CLAUDE.md        → <claude_home>/CLAUDE.md
+    user/hooks/*.py       → <claude_home>/hooks/
+    user/settings.json    → <claude_home>/settings.json（合併，不覆寫）
+    user/workspace/**     → <workspace>/**（只有指定 --workspace 時）
+
+settings.json 只合併兩件事：permissions.deny（聯集）與本工具管理的 hooks（指令含 guard_secrets.py、
+check_env.py 的 entry 先移除再加入）。model、theme、statusLine、其他 hooks 等保留不動。
+`{{PYTHON}}`、`{{CLAUDE_HOME}}` 在部署時換成絕對路徑（workspace 的 settings.json 也一樣）。
+
+install 寫入前會顯示 diff，並把會被修改的檔案備份到 <claude_home>/backup-<YYYYMMDD-HHMMSS>/；
+沒有 --yes 時逐一詢問。部署資訊記在 <claude_home>/claude-starter.json，供 verify.py 檢查漂移。
+
+<claude_home>：環境變數 CLAUDE_CONFIG_DIR，否則 ~/.claude（Windows 為 %USERPROFILE%\\.claude）。
+只用標準庫。
+"""
+
+import argparse
+import datetime as dt
+import difflib
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+USER = REPO / "user"
+STATE_FILE = "claude-starter.json"
+# 個人 Workspace 資料夾層的正本；含個人資料夾結構，不進 git（見 .gitignore）
+WORKSPACE_SRC = USER / "workspace"
+MANAGED_SCRIPTS = ("guard_secrets.py", "check_env.py")
+
+
+def claude_home() -> Path:
+    env = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(env).expanduser() if env else Path.home() / ".claude"
+
+
+def default_python() -> str:
+    """不在 venv 中就用目前直譯器；在 venv 中改用其 base，避免 hook 依賴可被刪除的 .venv。"""
+    if sys.prefix != sys.base_prefix:
+        return getattr(sys, "_base_executable", sys.executable)
+    return sys.executable
+
+
+def posix(path) -> str:
+    return str(path).replace("\\", "/")
+
+
+def render(text: str, python: str, home: Path) -> str:
+    return text.replace("{{PYTHON}}", posix(python)).replace("{{CLAUDE_HOME}}", posix(home))
+
+
+def _is_managed(entry) -> bool:
+    return any(
+        script in h.get("command", "") for h in entry.get("hooks", []) for script in MANAGED_SCRIPTS
+    )
+
+
+def merge_user_settings(current: dict, managed: dict) -> dict:
+    """把 managed（已 render 的 user/settings.json）合併進 current；不動其他鍵。"""
+    result = json.loads(json.dumps(current))
+    deny = result.setdefault("permissions", {}).setdefault("deny", [])
+    deny.extend(r for r in managed.get("permissions", {}).get("deny", []) if r not in deny)
+    hooks = result.setdefault("hooks", {})
+    for event, entries in managed.get("hooks", {}).items():
+        kept = [e for e in hooks.get(event, []) if not _is_managed(e)]
+        hooks[event] = kept + json.loads(json.dumps(entries))
+    return result
+
+
+def _dump(data: dict) -> str:
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def _read(path: Path):
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def planned_changes(python: str, home: Path, workspace=None):
+    """回傳 [(目標路徑, 新內容 bytes 或 None 表示建立資料夾, 舊內容 str 或 None)]，只含有差異者。"""
+    changes = []
+
+    def add(target: Path, new: str):
+        old = _read(target)
+        if old != new:
+            changes.append((target, new, old))
+
+    add(home / "CLAUDE.md", (USER / "CLAUDE.md").read_text(encoding="utf-8"))
+    for hook in sorted((USER / "hooks").glob("*.py")):
+        add(home / "hooks" / hook.name, hook.read_text(encoding="utf-8"))
+
+    managed = json.loads(render((USER / "settings.json").read_text(encoding="utf-8"), python, home))
+    managed.pop("_comment", None)
+    current_text = _read(home / "settings.json")
+    current = json.loads(current_text) if current_text else {}
+    merged = merge_user_settings(current, managed)
+    if merged != current:
+        changes.append((home / "settings.json", _dump(merged), current_text))
+
+    if workspace is not None:
+        src_root = WORKSPACE_SRC
+        for src in sorted(src_root.rglob("*")):
+            rel = src.relative_to(src_root)
+            target = Path(workspace) / rel
+            if src.is_dir():
+                continue
+            if src.name == ".gitkeep":
+                if not target.parent.is_dir():
+                    changes.append((target.parent, None, None))
+                continue
+            add(target, render(src.read_text(encoding="utf-8"), python, home))
+    return changes
+
+
+def show_diff(target: Path, new, old):
+    if new is None:
+        print(f"== 建立資料夾：{target}")
+        return
+    label = "新增" if old is None else "修改"
+    print(f"== {label}：{target}")
+    diff = difflib.unified_diff(
+        (old or "").splitlines(keepends=True),
+        new.splitlines(keepends=True),
+        fromfile="現有",
+        tofile="部署後",
+    )
+    sys.stdout.writelines(diff)
+    print()
+
+
+def confirm(question: str) -> bool:
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def install(changes, home: Path, assume_yes: bool, stamp: str):
+    backup = home / f"backup-{stamp}"
+    written = []
+    for target, new, old in changes:
+        show_diff(target, new, old)
+        if not assume_yes and not confirm(f"套用到 {target}？"):
+            print("  略過")
+            continue
+        if new is None:
+            target.mkdir(parents=True, exist_ok=True)
+            written.append(target)
+            continue
+        if old is not None:
+            # 家目錄內的檔案保留相對路徑；其他位置（workspace）以完整路徑去掉磁碟代號存放
+            try:
+                rel = target.relative_to(home)
+            except ValueError:
+                # 先 resolve：相對路徑的第一段是真實資料夾名稱，不是磁碟代號
+                full = target.resolve()
+                rel = Path("workspace") / full.relative_to(full.anchor)
+            dest = backup / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target, dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            f.write(new)
+        written.append(target)
+    return written, backup
+
+
+def write_state(home: Path, python: str, workspace):
+    path = home / STATE_FILE
+    state = json.loads(_read(path) or "{}")
+    state.update({"repo": posix(REPO), "python": posix(python)})
+    if workspace is not None:
+        state["workspace"] = posix(Path(workspace).resolve())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(_dump(state))
+
+
+def read_state(home: Path) -> dict:
+    text = _read(home / STATE_FILE)
+    return json.loads(text) if text else {}
+
+
+def drift(home=None):
+    """verify.py 用：回傳與已部署版本的差異清單；沒有部署過（無 claude_home 或無 state）回傳 None。"""
+    home = home or claude_home()
+    state = read_state(home)
+    if not home.is_dir() or not state:
+        return None
+    workspace = state.get("workspace")
+    if workspace and not Path(workspace).is_dir():
+        workspace = None
+    return [
+        posix(t)
+        for t, _, _ in planned_changes(state.get("python", default_python()), home, workspace)
+    ]
+
+
+def use_utf8_stdio():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+
+
+def main(argv=None) -> int:
+    use_utf8_stdio()
+    parser = argparse.ArgumentParser(prog="install_user.py", description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=["diff", "install"])
+    parser.add_argument("--workspace", help="一併部署 user/workspace/ 到這個資料夾")
+    parser.add_argument("--claude-home", help="預設 CLAUDE_CONFIG_DIR 或 ~/.claude")
+    parser.add_argument("--python", help="hook 使用的 Python 絕對路徑（預設為執行本腳本的直譯器）")
+    parser.add_argument("--yes", action="store_true", help="不逐一詢問（仍會顯示 diff 並備份）")
+    args = parser.parse_args(argv)
+
+    home = Path(args.claude_home).expanduser() if args.claude_home else claude_home()
+    state = read_state(home)
+    python = args.python or state.get("python") or default_python()
+    workspace = args.workspace
+    if workspace is not None and not WORKSPACE_SRC.is_dir():
+        print(f"找不到 workspace 正本：{WORKSPACE_SRC}（不進 git，需自行建立）", file=sys.stderr)
+        return 1
+    if workspace is not None and not Path(workspace).is_dir():
+        print(f"找不到 workspace 資料夾：{workspace}", file=sys.stderr)
+        return 1
+
+    print(f"claude_home：{home}\nPython：{posix(python)}")
+    if workspace:
+        print(f"workspace：{Path(workspace).resolve()}")
+    changes = planned_changes(python, home, workspace)
+    if not changes:
+        print("沒有差異。")
+        if args.action == "install":
+            write_state(home, python, workspace)
+        return 0
+
+    if args.action == "diff":
+        for change in changes:
+            show_diff(*change)
+        print(f"共 {len(changes)} 項差異；執行 install 套用。")
+        return 1
+
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    written, backup = install(changes, home, args.yes, stamp)
+    if written:
+        write_state(home, python, workspace)
+    print(f"\n已寫入 {len(written)} 項。")
+    if backup.is_dir():
+        print(f"備份：{backup}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,6 +6,8 @@ CLAUDE.local.md
 .env
 .env.*
 !.env.example
+!.env.sample
+!.env.template
 
 # 編輯器 / 作業系統
 .vscode/

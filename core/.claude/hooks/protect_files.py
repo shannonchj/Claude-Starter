@@ -5,16 +5,21 @@
 - Read/Edit/Write 檢查 tool_input.file_path；Grep 檢查 tool_input.path
 - 輸入無法解析時 fail-closed（exit 2）；其他非 0 exit code 在 Claude Code 中會被當成放行
 - 這是 heuristic guard：只看工具參數中的路徑，不涵蓋 Bash 或 script 自行開檔，見 README.md
+- 給沒有安裝全域層（user/hooks/guard_secrets.py）的成員當後備；全域層另外掃描 Bash 指令
 """
 
 import json
 import sys
 from pathlib import PurePosixPath
 
+# ---- 與全域 user/hooks/guard_secrets.py 共用的模式（修改時兩邊一起改，tests/test_guard_consistency.py 檢查）----
 SECRET_NAMES = {".env", "id_rsa", "id_ed25519", "credentials.json"}
+SECRET_PREFIXES = {".env."}
 SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
-SECRET_DIRS = {"secrets"}
-ALLOWED_NAMES = {".env.example"}
+SECRET_DIRS = {"secrets", ".ssh", ".aws"}
+SECRET_DIR_PAIRS = {(".config", "gh")}
+ALLOWED_NAMES = {".env.example", ".env.sample", ".env.template"}
+# ---- 共用模式結束 ----
 LOCKFILES = {
     "uv.lock",
     "poetry.lock",
@@ -49,15 +54,20 @@ def fail_closed(detail):
 
 
 def is_secret(path: str) -> bool:
-    p = PurePosixPath(path.replace("\\", "/"))
-    name = p.name.lower()
+    parts = [p.lower() for p in PurePosixPath(path.replace("\\", "/")).parts]
+    if not parts:
+        return False
+    name = parts[-1]
     if name in ALLOWED_NAMES:
         return False
     return (
         name in SECRET_NAMES
-        or name.startswith(".env.")
-        or p.suffix.lower() in SECRET_SUFFIXES
-        or any(part.lower() in SECRET_DIRS for part in p.parts)
+        or any(name.startswith(p) for p in SECRET_PREFIXES)
+        or PurePosixPath(name).suffix in SECRET_SUFFIXES
+        or any(part in SECRET_DIRS for part in parts)
+        or any(
+            pair == tuple(parts[i : i + 2]) for i in range(len(parts)) for pair in SECRET_DIR_PAIRS
+        )
     )
 
 

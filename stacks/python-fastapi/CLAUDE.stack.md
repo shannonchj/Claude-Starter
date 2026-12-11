@@ -13,7 +13,7 @@
 - 整合測試：`docker compose up -d db` 後 `uv run pytest -q`（使用獨立 test DB，見 `tests/conftest.py`）
 - 完整驗證：`uv run ruff format --check app tests && uv run ruff check app tests && uv run mypy app && uv run pytest -q`
 - ruff 只檢查 `app tests`；`.claude/`、`.github/` 由 claude-starter 管理，不套用專案的 ruff 設定（若以專案的 target version 改寫，hooks 可能在較舊的 python3 上無法執行）
-- ruff、mypy、pytest 須在專案 dev 依賴中；`uv run` 找不到工具時回報 BLOCKED，建議 `uv add --dev <tool>`（新增依賴前先詢問使用者）
+- ruff、mypy、pytest 須在專案 dev 依賴中；`uv run` 找不到工具時回報 BLOCKED，建議 `uv add --dev <tool>`（新增依賴依「核心規則」）
 
 ## 目錄
 - `app/main.py`：FastAPI 進入點、router 註冊
@@ -27,13 +27,9 @@
 - `tests/`：結構對應 `app/`
 
 ## 技術棧規則
-- SQLAlchemy 2.0 async 寫法（`select()` + `AsyncSession`），不使用 `session.query()`
+- 只跟特定路徑有關的規則放在 `.claude/rules/`，編輯對應檔案時自動載入：`api.md`（`app/api/`）、`database.md`（models、repositories、`alembic/`）、`testing.md`（`tests/`）
 - Pydantic v2（`model_config`、`model_validate`），不使用 v1 的 `Config` / `parse_obj`
-- 依賴注入一律用 `Depends`；DB session 從 `app/core/db.py:get_session` 取得
-- ORM model 不可直接回傳，必須轉成 `schemas/` 的 response model
 - 所有函式加型別註記
-- 錯誤用自訂例外 + `app/core/exceptions.py` 的 handler，不在 router 寫 try/except
 - 設定值從環境變數讀取（`app/core/config.py`），不可寫死
-- 修改 model 後必須產生 migration，並人工檢查 autogenerate 結果；不要修改已存在的 migration 檔，只能新增
-- 金額用 `Numeric`；時間一律 `TIMESTAMP WITH TIME ZONE`（UTC）
-- 新功能或修 bug 必須附測試；使用獨立 test DB（見 `tests/conftest.py`）；API 測試使用 `httpx.AsyncClient` + `pytest-asyncio`
+- 新功能或修 bug 必須附測試
+- 修改 `alembic/versions/` 時委派 migration-reviewer subagent（只讀），見 `docs/agents/delegation-guidelines.md`

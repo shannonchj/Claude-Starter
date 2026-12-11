@@ -1,0 +1,44 @@
+{
+  "_comment": "全域設定中由 claude-starter 管理的部分。scripts/install_user.py 只合併 permissions.deny 與下列 hooks，其餘全域設定（model、theme、statusLine、其他 hooks）保留不動。{{PYTHON}}、{{CLAUDE_HOME}} 在安裝時替換成本機的絕對路徑。",
+  "permissions": {
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/**)",
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.*.local)",
+      "Read(**/.env.production)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Edit(**/.env)",
+      "Edit(**/*.pem)",
+      "Edit(**/*.key)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{PYTHON}}\" -X utf8 \"{{CLAUDE_HOME}}/hooks/guard_secrets.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{PYTHON}}\" -X utf8 \"{{CLAUDE_HOME}}/hooks/check_env.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

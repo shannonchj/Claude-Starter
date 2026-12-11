@@ -128,10 +128,11 @@ def test_launcher_docs():
     assert "Windows 上把 `python3` 改成 `python`" not in text
 
 
+LOCAL_EXAMPLE = REPO / "core" / ".claude" / "settings.local.json.example"
+
+
 def _optional_hooks_example():
-    text = HOOKS_README.read_text(encoding="utf-8")
-    part = text.split("## 可選 hooks", 1)[1]
-    return json.loads(re.search(r"```json\n(.*?)```", part, re.DOTALL).group(1))
+    return json.loads(LOCAL_EXAMPLE.read_text(encoding="utf-8"))
 
 
 def test_optional_hooks_example():
@@ -152,6 +153,9 @@ def test_optional_hooks_docs():
         "disableAllHooks",
         "Windows 不支援通知",
         "通知不含任務內容",
+        "--with-notify",
+        "--with-session-start",
+        "預設不複製",
     ):
         assert item in text, item
 

@@ -20,7 +20,7 @@
 - 整合測試：`docker compose up -d db` 後 `uv run pytest -q`（使用獨立 test DB，見 `tests/conftest.py`）
 - 完整驗證：`uv run ruff format --check app tests && uv run ruff check app tests && uv run mypy app && uv run pytest -q`
 - ruff 只檢查 `app tests`；`.claude/`、`.github/` 由 claude-starter 管理，不套用專案的 ruff 設定（若以專案的 target version 改寫，hooks 可能在較舊的 python3 上無法執行）
-- ruff、mypy、pytest 須在專案 dev 依賴中；`uv run` 找不到工具時回報 BLOCKED，建議 `uv add --dev <tool>`（新增依賴前先詢問使用者）
+- ruff、mypy、pytest 須在專案 dev 依賴中；`uv run` 找不到工具時回報 BLOCKED，建議 `uv add --dev <tool>`（新增依賴依「核心規則」）
 
 ## 目錄
 - `app/main.py`：FastAPI 進入點、router 註冊
@@ -34,16 +34,12 @@
 - `tests/`：結構對應 `app/`
 
 ## 技術棧規則
-- SQLAlchemy 2.0 async 寫法（`select()` + `AsyncSession`），不使用 `session.query()`
+- 只跟特定路徑有關的規則放在 `.claude/rules/`，編輯對應檔案時自動載入：`api.md`（`app/api/`）、`database.md`（models、repositories、`alembic/`）、`testing.md`（`tests/`）
 - Pydantic v2（`model_config`、`model_validate`），不使用 v1 的 `Config` / `parse_obj`
-- 依賴注入一律用 `Depends`；DB session 從 `app/core/db.py:get_session` 取得
-- ORM model 不可直接回傳，必須轉成 `schemas/` 的 response model
 - 所有函式加型別註記
-- 錯誤用自訂例外 + `app/core/exceptions.py` 的 handler，不在 router 寫 try/except
 - 設定值從環境變數讀取（`app/core/config.py`），不可寫死
-- 修改 model 後必須產生 migration，並人工檢查 autogenerate 結果；不要修改已存在的 migration 檔，只能新增
-- 金額用 `Numeric`；時間一律 `TIMESTAMP WITH TIME ZONE`（UTC）
-- 新功能或修 bug 必須附測試；使用獨立 test DB（見 `tests/conftest.py`）；API 測試使用 `httpx.AsyncClient` + `pytest-asyncio`
+- 新功能或修 bug 必須附測試
+- 修改 `alembic/versions/` 時委派 migration-reviewer subagent（只讀），見 `docs/agents/delegation-guidelines.md`
 
 ## 需要時再讀的文件
 | 要做的事 | 先讀 |
@@ -54,28 +50,30 @@
 | 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
 | PR review 規則（`/review-changes` 與 GitHub review 共用） | `REVIEW.md` |
 | 權限、sandbox、hook 的安全定位與限制 | `docs/security/security-model.md`、`.claude/hooks/README.md` |
+| commit、push、開 PR（授權範圍與流程） | `/ship-pr`（`.claude/skills/ship-pr/SKILL.md`） |
 | **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |
 
 ## 核心規則
 - 任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問我
-- `/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問
 - 不讀取、不連接 production 憑證與資料庫；本地測試 DB 使用專用帳號與可重建的資料
 - 不可猜測第三方 API、設定或 enum；查不到就列出待確認事項，或寫小腳本實測
 - 一次只做一個可驗收的功能；改了欄位、規格、測試流程或架構，要同步更新 `docs/`
 - 單元測試不可依賴外部服務或實機；沒實際跑過的測試不可回報為通過
-- 不讀取、不修改 `.env`、金鑰、憑證（`.env.example` 例外：可讀寫，新增設定項時同步更新，只放佔位值）
+- 不讀取、不修改 `.env`、`.env.*`、`*.pem`、`*.key`、`secrets/`、`~/.ssh`、`~/.aws` 等機密（`.env.example`、`.env.sample`、`.env.template` 例外：可讀寫，新增設定項時同步更新，只放佔位值）
 - 未經詢問不新增或升級依賴，不手動編輯 lockfile
-- 用 logging 不用 print；不加多餘註解與沒被要求的功能；需求不確定時先提問
+- 預設不啟用 MCP；需要時參考 `docs/integrations/mcp/`，只使用 readonly 範例，憑證放在環境變數，不要寫進 `.mcp.json`
+- 用 logging 不用 print；不加多餘註解與沒被要求的功能
 
 ## Git
-- 分支 `feat/`、`fix/`、`chore/<主題>`；不可直接 push 到 main，一律開 PR；Conventional Commits
+- 分支 `feat/`、`fix/`、`chore/<主題>`；不可直接 push 到 main，一律開 PR
+- 動手改程式碼前若在 main / master，先 `git switch -c <分支>` 再開始；已在功能分支就沿用
+- commit 前若任務進度有變，先更新 `docs/progress.md`（規則見 `/progress`），放進同一個 commit
+- commit 訊息使用英文，遵循 Conventional Commits
 - 不進 git：<資料、產出物、授權不可轉讓的檔案>
 
 ## 工作方式
-- 較大的改動先用 Plan mode 提出計畫，確認後再實作
 - 檢查指令以「Quality Gate」為唯一來源；缺少工具或指令仍是佔位時回報 BLOCKED，不可略過或視為通過
 - 完成前交給 verifier subagent 執行 Quality Gate；Status 為 PASS 才算完成，FAIL 時修正後重新驗證；依 `docs/guides/ai-coding-guidelines.md` §7 格式回報
 - 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
 - 大範圍查第三方套件原始碼（`.venv/`、`node_modules/` 等）交給 researcher subagent，只回傳結論；主對話不自己逐檔閱讀
 - 委派 subagent 依 `docs/agents/`：委派格式見 task contract，平行與選用規則見 delegation guidelines
-- 回覆使用繁體中文；程式碼、識別名稱、commit 訊息使用英文

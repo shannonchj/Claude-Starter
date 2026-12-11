@@ -12,9 +12,14 @@
 環境變數：
     VERIFY_SKIP  逗號分隔要排除的 task（測試本腳本時用 test 避免遞迴）；被排除者顯示 NOT RUN，不顯示 PASS
     VERIFY_ROOT  執行目錄（預設為 repo 根目錄）
+    CI           有設定時略過 user-drift
+
+verify 最後另外檢查 user-drift：本機有 install_user.py 的部署紀錄時，比對 user/ 與 ~/.claude
+（以及部署過的 workspace）是否漂移；有差異只警告，不影響 exit code。
 """
 
 import argparse
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -30,6 +35,8 @@ TEMPLATE_TESTS = [
     "tests/test_agent_docs.py",
     "tests/test_mcp.py",
     "tests/test_skill_evals.py",
+    "tests/test_guard_consistency.py",
+    "tests/test_stack_rules.py",
 ]
 ORDER = ["format-check", "lint", "validate-template", "test"]
 
@@ -72,6 +79,35 @@ def run(task):
     return status
 
 
+def user_drift():
+    """回傳 SKIPPED / OK / WARN；只印警告，不影響結果。"""
+    skipped = {t.strip() for t in os.environ.get("VERIFY_SKIP", "").split(",") if t.strip()}
+    if os.environ.get("CI") or "user-drift" in skipped:
+        print("user-drift: SKIPPED（CI 或 VERIFY_SKIP）", flush=True)
+        return "SKIPPED"
+    script = Path(__file__).resolve().parent / "install_user.py"
+    try:
+        spec = importlib.util.spec_from_file_location("install_user", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        changes = module.drift()
+    except Exception as exc:  # noqa: BLE001 本機設定損壞或 user/ 缺檔只警告，不影響 verify 結果
+        print(f"user-drift: WARN（檢查失敗：{exc!r}）", flush=True)
+        return "WARN"
+    if changes is None:
+        print("user-drift: SKIPPED（本機沒有 install_user.py 的部署紀錄）", flush=True)
+        return "SKIPPED"
+    if not changes:
+        print("user-drift: OK", flush=True)
+        return "OK"
+    print(
+        "user-drift: WARN（user/ 與已部署的檔案不同，執行 install_user.py diff 查看）", flush=True
+    )
+    for path in changes:
+        print(f"  - {path}", flush=True)
+    return "WARN"
+
+
 def use_utf8_stdio():
     """Windows 上 stdout 導向 pipe（例如 CI）時預設是 cp1252，印中文會丟 UnicodeEncodeError。"""
     for stream in (sys.stdout, sys.stderr):
@@ -97,6 +133,7 @@ def main(argv=None):
     for task, status in results.items():
         print(f"{task}: {status}")
     print("type-check: NOT CONFIGURED（Starter 未設定型別檢查）")
+    user_drift()
     return 1 if "FAIL" in results.values() else 0
 
 

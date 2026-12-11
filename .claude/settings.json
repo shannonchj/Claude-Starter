@@ -1,0 +1,30 @@
+{
+  "_comment": "claude-starter repo 自身的設定（meta 層）。core/、stacks/、user/ 是模板，不套用在這個 repo。",
+  "permissions": {
+    "allow": [
+      "Bash(python scripts/verify.py:*)",
+      "Bash(uv run python scripts/verify.py:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git branch)",
+      "Bash(git branch --list)",
+      "Bash(git branch --show-current)",
+      "Bash(git show:*)"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/**)",
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.*.local)",
+      "Read(**/.env.production)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Edit(**/.env)",
+      "Edit(**/*.pem)",
+      "Edit(**/*.key)"
+    ]
+  }
+}

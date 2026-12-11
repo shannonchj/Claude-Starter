@@ -1,6 +1,6 @@
 ---
 name: progress
-description: 更新 docs/progress.md，記錄目前任務進度、決策與下一步，讓下一個 session 能快速接手。任務告一段落、準備 /clear 或結束工作時使用。
+description: 更新 docs/progress.md，記錄目前任務進度、決策與下一步，讓下一個 session 能快速接手。任務告一段落、commit 前、準備 /clear 或結束工作時使用。
 ---
 
 # 更新進度紀錄

@@ -1,0 +1,29 @@
+{
+  "_comment": "個人設定範例：複製為 .claude/settings.local.json（不進 git）。claude-starter --with-notify / --with-session-start 會自動產生已註冊的版本。",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft session_start.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft notify.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
