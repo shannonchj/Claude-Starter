@@ -15,7 +15,7 @@ SCRIPT = REPO / "scripts" / "verify.py"
 
 def verify(*args, root=None, skip="test", path=None):
     env = dict(os.environ)
-    env["VERIFY_SKIP"] = skip
+    env["VERIFY_SKIP"] = f"{skip},user-drift"
     if root is not None:
         env["VERIFY_ROOT"] = str(root)
     if path is not None:

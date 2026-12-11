@@ -6,3 +6,10 @@ build/
 *.egg-info/
 .DS_Store
 .pytest_cache/
+
+# Claude Code 個人設定
+.claude/settings.local.json
+CLAUDE.local.md
+
+# 個人 Workspace 資料夾層正本（含個人資料夾結構），只留在本機
+user/workspace/
