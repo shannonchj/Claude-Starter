@@ -24,9 +24,13 @@ claude-starter/
 │   │       └── review_summary.py         # 彙整結果、留 inline comment、覆蓋率閘門
 │   ├── .claude/
 │   │   ├── settings.json         # 通用權限 + 安全 hooks
+│   │   ├── settings.local.json.example  # 個人設定範例（選用 hooks 的註冊方式）
 │   │   ├── hooks/
+│   │   │   ├── run_hook.sh               # 跨平台 Python 啟動器（guard fail-closed / soft 放行）
 │   │   │   ├── block_dangerous_bash.py   # 擋 rm -rf、push main、force push…
-│   │   │   └── protect_files.py          # 擋讀寫 .env / 金鑰（.env.example 可讀寫）、擋手改 lockfile
+│   │   │   ├── protect_files.py          # 擋讀寫機密檔（模式與全域 guard_secrets.py 一致）、擋手改 lockfile
+│   │   │   ├── session_start.py          # 選用：--with-session-start 才複製
+│   │   │   └── notify.py                 # 選用：--with-notify 才複製（不支援 Windows）
 │   │   ├── skills/
 │   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
 │   │   │   ├── review-changes/SKILL.md   # /review-changes 交給 code-reviewer、verifier（必要時 security-reviewer）
@@ -59,10 +63,33 @@ claude-starter/
 │       ├── settings.stack.json
 │       ├── review-scope.txt
 │       ├── gitignore
-│       └── hooks/ruff_format.py
-└── user/
-    └── CLAUDE.md                 # 個人全域偏好 → 手動放到 ~/.claude/CLAUDE.md
+│       ├── hooks/ruff_format.py
+│       ├── rules/                # 路徑範圍規則 → .claude/rules/（api、database、testing）
+│       └── agents/migration-reviewer.md  # 唯讀 Alembic migration 審查
+├── user/                         # 全域層的唯一來源，用 scripts/install_user.py 部署
+│   ├── CLAUDE.md                 # 個人全域偏好 → ~/.claude/CLAUDE.md
+│   ├── settings.json             # 全域機密 deny + guard hook（合併進 ~/.claude/settings.json）
+│   ├── hooks/
+│   │   ├── guard_secrets.py      # 全域機密保護（檔案工具與 Bash / PowerShell 指令），不依賴 sh
+│   │   └── check_env.py          # SessionStart：專案需要 sh 卻找不到時警告
+│   └── workspace/                # Workspace 資料夾層（Work、Sandbox、Notes、Data），--workspace 時部署；不進 git，只留在本機
+├── scripts/
+│   ├── verify.py                 # Quality Gate 唯一入口
+│   └── install_user.py           # user/ → ~/.claude/ 與 Workspace（diff / install）
+├── CLAUDE.md、.claude/settings.json  # 本 repo 自身的規則（meta 層）
 ```
+
+### 分層
+
+| 層 | 位置 | 放什麼 |
+|---|---|---|
+| 全域 | `user/` → `~/.claude/` | 個人偏好（語言、溝通、工作習慣）、全域機密 deny 與 `guard_secrets.py` |
+| Workspace 資料夾 | `user/workspace/` → `<Workspace>/…` | 資料夾性質的約束（Work 不外流、Sandbox 放寬、Notes 不改原文、Data 原始資料唯讀） |
+| 專案共用 | `core/` | 專案核心規則、Git 規範、Quality Gate 格式、安全 hooks、skills、agents |
+| 技術棧 | `stacks/<stack>/` | 環境指令、框架規則、路徑範圍 rules、stack agent、格式化 hook |
+| 單一專案 | 產生後的 `CLAUDE.md` 佔位、`docs/`；`CLAUDE.local.md`、`.claude/settings.local.json`（不進 git） | 專案描述、架構、規格、本機差異 |
+
+規則文字只放在一個擁有者，其他位置寫「見 X」；settings 的 deny / ask 與 hook 是強制層，可以多層重複。
 
 ## 快速開始
 
@@ -106,13 +133,29 @@ python3 init.py ../my-project                # 預設技術棧
 python3 init.py <stack> ../my-project [--force]
 ```
 
+### 選用 hooks
+
+`session_start.py`、`notify.py` 預設不複製。需要時加 `--with-session-start`、`--with-notify`：複製腳本並註冊到 `.claude/settings.local.json`（不進 git）。`notify.py` 不支援 Windows，Windows 請改用全域層的通知 hook。
+
+### 全域設定與 Workspace
+
+```bash
+py -3 scripts/install_user.py diff                              # 比對 user/ 與 ~/.claude
+py -3 scripts/install_user.py install                           # 逐一確認後寫入，先備份
+py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比對 Workspace 資料夾層
+```
+
+用系統 Python 執行：hook 指令會寫入這個直譯器的絕對路徑（不經過 sh，Windows 原生可用）。`settings.json` 只合併 `permissions.deny` 與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`verify.py` 會檢查已部署的檔案是否漂移。
+
+**Windows 需求**：專案層的 hooks 透過 `sh` 啟動，需要 Git for Windows。
+
 ### 會做哪些事
 
 1. 複製 `core/` 全部內容到目標專案
 2. 組合 `CLAUDE.md`：`CLAUDE.stack.md` 中與 `CLAUDE.base.md` 同名的 `##` 段落（「環境與指令」「目錄」）取代 base 的佔位內容，其他段落（「技術棧規則」）插入 `@@STACK@@` 位置
 3. 組合 `REVIEW.md`：用 `stacks/<stack>/review-scope.txt` 取代 `review-scope` 區塊（沒有就用 core 的通用預設）
 4. 合併 `core/.claude/settings.json` 與 `stacks/<stack>/settings.stack.json`（權限清單去重、hooks 依事件合併）
-5. 複製 stack 的 `hooks/`、`skills/`、`agents/`（若有）到 `.claude/`
+5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`；`notify.py`、`session_start.py` 只在指定 `--with-*` 時複製
 6. 合併 `core/.gitignore` 與 `stacks/<stack>/gitignore`，只追加目標專案缺少的規則
 7. hooks 指令一律透過 `.claude/hooks/run_hook.sh` 啟動，由它在執行時尋找 Python 3，產生的 `settings.json` 與平台無關（見 `core/.claude/hooks/README.md`「啟動器」）
 
@@ -131,7 +174,7 @@ python3 init.py <stack> ../my-project [--force]
   - 改了 workflow 的 PR 本身不會被 review，改 workflow 要單獨開 PR
 - [ ] 視需要在 `.mcp.json` 加入 MCP 伺服器（GitHub、PostgreSQL…）
 - [ ] 第一次使用時執行 `/hooks` 確認 hooks 已載入
-- [ ] `user/CLAUDE.md` 複製到 `~/.claude/CLAUDE.md`（只需做一次）
+- [ ] 執行 `py -3 scripts/install_user.py install` 部署全域設定（只需做一次；user/ 更新後再執行）
 
 ## 日常流程
 
@@ -152,7 +195,7 @@ python3 init.py <stack> ../my-project [--force]
 3. 在 `settings.stack.json` 加入該技術棧的 `permissions.allow` 與 hooks
 4. 在 `gitignore` 列出該技術棧的產物與快取；在 `review-scope.txt` 設定核心程式目錄與 lockfile
 5. 在 `hooks/` 放格式化等腳本（參考 `python-fastapi/hooks/ruff_format.py`）
-6. 需要時加入 `skills/`、`agents/` 子資料夾，`claude-starter` 會自動複製
+6. 需要時加入 `skills/`、`agents/`、`rules/`（路徑範圍規則，frontmatter 寫 `paths`）子資料夾，`claude-starter` 會自動複製到 `.claude/` 下
 7. 本機測試：`python3 init.py <new-stack> <暫存資料夾>`（直接讀 repo 內的模板，不用重新安裝）
 8. 合併進 main 後，各台電腦執行 `uv tool upgrade claude-starter` 取得新模板；要發布固定版本時，更新 `src/claude_starter/__init__.py` 的 `__version__` 並打 git tag
 
