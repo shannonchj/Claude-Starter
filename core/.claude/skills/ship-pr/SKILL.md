@@ -33,7 +33,7 @@ argument-hint: "[PR 標題或補充說明]"
    - staged 檔案與第 4 步清單不一致時停下回報。
 7. **品質檢查**：執行 CLAUDE.md「Quality Gate」的完整驗證（Format check、Lint、型別、測試）；缺少工具或指令仍是佔位時停下回報 BLOCKED。
    - 有失敗時先修正（需要時才執行「Lint 自動修正」），修完重跑，全部通過才繼續；修正產生的新檔案若不在第 4 步清單內，須重新列出範圍並詢問。
-8. **Commit**：`git commit`，依第 4 步列出的 commit 數量、訊息與檔案清單，依 Conventional Commits 撰寫英文訊息。
+8. **Commit**：`git commit`，依第 4 步列出的 commit 數量、訊息與檔案清單，訊息依 CLAUDE.md「Git」規範撰寫。
    - 標題 72 字元內；內文說明「為什麼」改。
    - 多個獨立主題要分開 commit 時，在第 4 步就列出；同意後才想拆或合併，須重新列出範圍並詢問。
 9. **推送**：`git push -u <remote> <branch>`（第 4 步列出的 remote 與 branch）。

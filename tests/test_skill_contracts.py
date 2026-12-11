@@ -36,9 +36,12 @@ def test_ship_excluded_actions():
         assert item in SHIP, item
 
 
-def test_ship_rule_consistent():
-    for rel in ("core/CLAUDE.base.md", "user/CLAUDE.md", "core/.claude/skills/ship-pr/SKILL.md"):
-        assert SHIP_RULE in (REPO / rel).read_text(encoding="utf-8"), rel
+def test_ship_rule_single_owner():
+    """規則本文只在 SKILL.md；CLAUDE.base.md 只留索引，全域不提 /ship-pr。"""
+    assert SHIP_RULE in SHIP
+    for rel in ("core/CLAUDE.base.md", "user/CLAUDE.md"):
+        assert "一次性授權" not in (REPO / rel).read_text(encoding="utf-8"), rel
+    assert "`/ship-pr`" in (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
 
 
 def test_no_production_rule():
