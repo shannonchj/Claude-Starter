@@ -16,12 +16,13 @@ argument-hint: "[PR 標題或補充說明]"
 1. **分支檢查**：執行 `git branch --show-current`，只檢查不切換。
    - 如果在 main / master：擬定 `feat/<slug>` 或 `fix/<slug>` 分支名稱，列進第 4 步，同意後才建立。
 2. **列出候選變更**：`git status --porcelain` 與 `git diff --stat`。
+   - 先依 `/progress` 的規則更新 `docs/progress.md`（進度沒變就不改），再列出變更；有更新時它必須列入第 4 步的檔案清單，避免 commit 後仍有未提交的修改。
    - 排除與本次任務無關的修改、暫存檔、產出物、本機設定（如 `.claude/settings.local.json`、`CLAUDE.local.md`）。
 3. **敏感檔案檢查**：對候選檔案逐一檢查，命中任何一項就停下並回報，不可 stage。
    - 路徑：`.env`、`.env.*`（`.env.example` 除外）、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`id_rsa`、`id_ed25519`、`credentials.json`、`secrets/` 下的檔案
    - 內容：`git diff` 中出現 `PRIVATE KEY-----`、`AKIA` 開頭的 AWS key、`ghp_` / `github_pat_`、`xoxb-` / `xoxp-`、明顯的密碼或 token 字串
    - 其他：大型二進位檔、資料庫 dump、含真實個資的測試資料
-4. **列出授權範圍**：執行任何寫入前，向使用者列出本次 /ship-pr 將做的事：
+4. **列出授權範圍**：執行任何寫入前（第 2 步更新 `docs/progress.md` 除外），向使用者列出本次 /ship-pr 將做的事：
    - branch 名稱與 remote（例如 `origin`）
    - 要 stage 的檔案清單（逐一列出路徑）
    - commit 訊息草稿（若拆多個 commit，各自的檔案清單）

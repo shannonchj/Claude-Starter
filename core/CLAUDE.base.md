@@ -49,6 +49,8 @@
 
 ## Git
 - 分支 `feat/`、`fix/`、`chore/<主題>`；不可直接 push 到 main，一律開 PR
+- 動手改程式碼前若在 main / master，先 `git switch -c <分支>` 再開始；已在功能分支就沿用
+- commit 前若任務進度有變，先更新 `docs/progress.md`（規則見 `/progress`），放進同一個 commit
 - commit 訊息使用英文，遵循 Conventional Commits
 - 不進 git：<資料、產出物、授權不可轉讓的檔案>
 
