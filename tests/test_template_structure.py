@@ -10,7 +10,7 @@ JSON_FILES = sorted(
     [p for p in (REPO / "core").rglob("*.json")]
     + list((REPO / "stacks").glob("*/settings.stack.json"))
 )
-SKILL_DIRS = sorted(p for p in REPO.glob("*/.claude/skills/*") if p.is_dir()) + sorted(
+SKILL_DIRS = sorted(p for p in (REPO / "core").glob(".claude/skills/*") if p.is_dir()) + sorted(
     p for p in REPO.glob("stacks/*/skills/*") if p.is_dir()
 )
 
