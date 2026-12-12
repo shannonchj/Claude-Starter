@@ -556,7 +556,11 @@ def main(argv=None) -> int:
         "--stack", default=DEFAULT_STACK, help=f"技術棧名稱（預設 {DEFAULT_STACK}）"
     )
     parser.add_argument("--target", default=".", help="目標專案路徑（預設為目前所在資料夾）")
-    parser.add_argument("--force", action="store_true", help="覆蓋已存在的檔案")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="覆蓋已存在的檔案（.claude/settings.json 一律合併，不會覆蓋）",
+    )
     parser.add_argument("--list", action="store_true", help="列出可用技術棧")
     parser.add_argument(
         "--with-notify",

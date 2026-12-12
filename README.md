@@ -106,7 +106,7 @@ cd my-project
 claude-starter                          # 預設技術棧 python-fastapi，已存在的檔案不會被覆蓋
 claude-starter --stack <stack>          # 指定技術棧
 claude-starter --list                   # 列出可用技術棧
-claude-starter --force                  # 強制覆蓋既有檔案
+claude-starter --force                  # 強制覆蓋既有檔案（.claude/settings.json 一律合併，不會覆蓋）
 claude-starter --target ../other        # 套用到其他資料夾
 
 # 模板更新後
@@ -201,7 +201,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 
 ## 升級既有專案
 
-重新執行 `claude-starter` 會把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`。
+重新執行 `claude-starter` 會把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
 
 `CLAUDE.md` 等其他檔案的模板更新不會自動進入既有專案，需要時手動合併，例如：
 
