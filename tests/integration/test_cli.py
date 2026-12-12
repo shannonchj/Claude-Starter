@@ -85,10 +85,12 @@ def test_generated_settings_valid(real_target):
         assert (real_target / ".claude" / "hooks" / script).is_file(), script
     matchers = {hook_script(h): m for m, h in hook_commands(settings)}
     assert set(matchers["protect_files.py"].split("|")) == {
+        "Bash",
         "Read",
         "Edit",
         "MultiEdit",
         "Write",
+        "NotebookEdit",
         "Grep",
     }
     ruff = [h for _, h in hook_commands(settings) if h["command"].endswith("ruff_format.py")]
@@ -413,3 +415,19 @@ def test_stack_path_traversal_rejected(tmp_path, stack):
     target = tmp_path / "proj"
     assert cli.main(["--stack", stack, "--target", str(target)]) == 1
     assert not target.exists()
+
+
+def test_existing_old_protect_matcher_upgraded(tmp_path):
+    """舊專案的 protect_files 註冊（不含 Bash）重新執行後改成模板的 matcher，只註冊一次。"""
+    target = tmp_path / "proj"
+    command = 'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh guard protect_files.py'
+    old = {
+        "matcher": "Read|Edit|MultiEdit|Write|Grep",
+        "hooks": [{"type": "command", "command": command}],
+    }
+    write(target / ".claude" / "settings.json", json.dumps({"hooks": {"PreToolUse": [old]}}))
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    protect = [m for m, h in hook_commands(settings) if hook_script(h) == "protect_files.py"]
+    assert len(protect) == 1
+    assert "Bash" in protect[0].split("|")

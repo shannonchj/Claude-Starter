@@ -201,3 +201,43 @@ def test_malformed_input_fails_closed(payload):
 
 def test_unknown_tool_without_paths_allowed():
     assert run_hook(HOOK, {"tool_name": "WebFetch", "tool_input": {"url": "x"}}).returncode == 0
+
+
+# ---- 涵蓋率擴充（secret-guard-coverage）----
+
+
+@pytest.mark.parametrize(
+    "path", ["/p/.envrc", "/p/prod.env", "/home/u/.netrc", "/p/.npmrc", "/home/u/.kube/config"]
+)
+def test_blocks_new_patterns(path):
+    assert file_call("Read", path).returncode == 2, path
+
+
+@pytest.mark.parametrize(
+    "tool, key, value",
+    [
+        ("Grep", "glob", ".env*"),
+        ("Grep", "glob", "*.pem"),
+        ("Grep", "glob", "*.{env,py}"),
+        ("Glob", "pattern", ".env*"),
+        ("Glob", "pattern", "**/*.tfvars"),
+    ],
+)
+def test_glob_targeting_secrets_blocked(tool, key, value):
+    r = file_call(tool, value, key=key)
+    assert r.returncode == 2, value
+    assert "機密" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "tool, key, value",
+    [
+        ("Grep", "glob", "*"),
+        ("Grep", "glob", "**/*.py"),
+        ("Glob", "pattern", "**/*"),
+        ("Glob", "pattern", "src/**/*.ts"),
+        ("Grep", "pattern", ".env*"),  # Grep 的 pattern 是搜尋文字，不是路徑
+    ],
+)
+def test_ordinary_glob_allowed(tool, key, value):
+    assert file_call(tool, value, key=key).returncode == 0, value
