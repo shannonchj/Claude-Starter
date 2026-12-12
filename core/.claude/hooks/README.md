@@ -41,7 +41,7 @@
 | Hook | 事件 / matcher | 讀取欄位 | 輸入無法解析時 | 理由 |
 |---|---|---|---|---|
 | `block_dangerous_bash.py` | PreToolUse / `Bash` | `tool_input.command` | exit 2（fail-closed） | 安全 guard |
-| `protect_files.py` | PreToolUse / `Read\|Edit\|MultiEdit\|Write\|Grep` | `tool_input.file_path`、Grep 為 `tool_input.path` | exit 2（fail-closed） | 安全 guard |
+| `protect_files.py` | PreToolUse / `Bash\|Read\|Edit\|MultiEdit\|Write\|NotebookEdit\|Grep` | Bash 為 `tool_input.command`；其他為 `file_path`、`notebook_path`、`path`，Grep 另外看 `glob` | exit 2（fail-closed） | 安全 guard |
 | `ruff_format.py`（python-fastapi stack） | PostToolUse / `Edit\|MultiEdit\|Write` | `tool_input.file_path` | exit 0（不做事） | 格式化不是安全控制，不應卡住工作 |
 
 fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所有 Bash / 檔案操作都會被擋，stderr 會提示更新 claude-starter 或用 `/hooks` 暫時停用。
@@ -89,11 +89,21 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
 
 ## protect_files.py
 
-- 阻擋讀寫：`.env`、`.env.*`（`.env.example` 除外）、`id_rsa`、`id_ed25519`、`credentials.json`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、路徑中含 `secrets` 目錄或檔名
+給沒有安裝全域層（`~/.claude/hooks/guard_secrets.py`）的成員當後備；機密模式、Bash 切詞、glob 判斷與全域層相同（starter repo 的 `tests/test_guard_consistency.py` 檢查）。
+
+- 阻擋讀寫：
+  - 檔名：`.env`、`.env.*`（`.env.example`、`.env.sample`、`.env.template` 除外）、`*.env`（例如 `prod.env`）、`.envrc`、`.netrc`、`_netrc`、`.npmrc`、`.pypirc`、`.git-credentials`、`id_rsa`、`id_ed25519`、`id_ecdsa`、`id_dsa`、`credentials.json`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`*.tfvars`
+  - 路徑：含 `secrets`、`.ssh`、`.aws` 資料夾，或 `.config/gh`、`.kube/config`、`.docker/config.json`
+- 檢查欄位：`file_path`、`notebook_path`、`path`；Grep 的 `glob` 另外判斷是否**瞄準**機密檔名：最後一段（`{a,b}` 先展開）符合任一機密範例、且不符合一般檔案（`main.py`、`README.md`、`index.ts`、`src`）時阻擋。所以 `.env*`、`*.pem`、`*.{env,py}` 會擋，`*`、`*.*`、`**/*.py` 不擋；`{` `}` 不成對時直接阻擋
+- Bash：把指令切成 token（空白、引號、shell 運算子、括號、逗號、等號），任何 token 命中機密檔名就阻擋，例如 `cat .env`、`docker compose --env-file=.env up`。資料夾規則只套用在含路徑分隔的 token，所以 `git commit -m "rotate secrets"` 不會被擋
 - 阻擋編輯（可讀）：常見 lockfile（`uv.lock`、`package-lock.json` 等）
 - 比對不分大小寫，反斜線路徑會先正規化
 
-限制：只檢查工具參數中的路徑。Bash 命令（如 `cat .env`）由 permission deny 規則處理；Grep 對整個目錄搜尋時，檔案層級的保護依賴 permission `Read(...)` deny 規則；script 自行開檔則兩者都無法涵蓋。
+取捨：`.npmrc`、`.pypirc`、`.netrc` 等常含 token，即使某些專案的檔案沒有機密也會被擋；需要時請使用者自己開啟或貼出內容。誤擋比外洩容易處理。
+
+不攔 Glob 工具：它只列出檔名、不讀內容。全域層會攔瞄準機密檔名的 Glob。
+
+限制：heuristic guard。變數展開（`cat $F`）、編碼過的路徑、萬用字元（`cat .e*`）、script 自行開檔都可能繞過；Grep 以 `*` 搜尋整個目錄時，檔案層級的保護依賴 permission `Read(...)` deny 規則。glob 只看最後一段，資料夾部分用萬用字元（`**/.ss?/*`）不會被判斷為機密。
 
 ## ruff_format.py
 

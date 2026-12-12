@@ -19,7 +19,7 @@ argument-hint: "[PR 標題或補充說明]"
    - 先依 `/progress` 的規則更新 `docs/progress.md`（進度沒變就不改），再列出變更；有更新時它必須列入第 4 步的檔案清單，避免 commit 後仍有未提交的修改。
    - 排除與本次任務無關的修改、暫存檔、產出物、本機設定（如 `.claude/settings.local.json`、`CLAUDE.local.md`）。
 3. **敏感檔案檢查**：對候選檔案逐一檢查，命中任何一項就停下並回報，不可 stage。
-   - 路徑：`.env`、`.env.*`（`.env.example` 除外）、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`id_rsa`、`id_ed25519`、`credentials.json`、`secrets/` 下的檔案
+   - 路徑：`.env`、`.env.*`（`.env.example` 除外）、`*.env`、`.envrc`、`.netrc`、`_netrc`、`.npmrc`、`.pypirc`、`.git-credentials`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`*.tfvars`、`id_rsa`、`id_ed25519`、`id_ecdsa`、`id_dsa`、`credentials.json`、`secrets/` 下的檔案
    - 內容：`git diff` 中出現 `PRIVATE KEY-----`、`AKIA` 開頭的 AWS key、`ghp_` / `github_pat_`、`xoxb-` / `xoxp-`、明顯的密碼或 token 字串
    - 其他：大型二進位檔、資料庫 dump、含真實個資的測試資料
 4. **列出授權範圍**：執行任何寫入前（第 2 步更新 `docs/progress.md` 除外），向使用者列出本次 /ship-pr 將做的事：

@@ -57,6 +57,12 @@
       "Read(**/.env.production)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
+      "Read(**/.envrc)",
+      "Read(**/.netrc)",
+      "Read(**/.npmrc)",
+      "Read(**/.pypirc)",
+      "Read(**/.git-credentials)",
+      "Read(**/*.tfvars)",
       "Edit(**/.env)",
       "Edit(**/*.pem)",
       "Edit(**/*.key)",
@@ -83,7 +89,7 @@
         ]
       },
       {
-        "matcher": "Read|Edit|MultiEdit|Write|Grep",
+        "matcher": "Bash|Read|Edit|MultiEdit|Write|NotebookEdit|Grep",
         "hooks": [
           {
             "type": "command",

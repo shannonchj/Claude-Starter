@@ -89,3 +89,124 @@ def test_blocks_even_with_non_utf8_stdio():
     r = run_hook(HOOK, {"tool_name": "Read", "tool_input": {"file_path": ".env"}}, env=env)
     assert r.returncode == 2, r.stderr
     assert "已阻擋" in r.stderr  # 訊息保持可讀
+
+
+# ---- 涵蓋率擴充（secret-guard-coverage）----
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/p/.envrc",
+        "/p/prod.env",
+        "/home/u/.netrc",
+        "C:\\Users\\u\\_netrc",
+        "/p/.npmrc",
+        "/p/.pypirc",
+        "/p/.git-credentials",
+        "/p/terraform.tfvars",
+        "/home/u/.kube/config",
+        "/home/u/.docker/config.json",
+        "/p/id_ecdsa",
+        "/home/u/.ssh-backup/id_dsa",
+    ],
+)
+def test_blocks_new_patterns(path):
+    r = call("Read", path)
+    assert r.returncode == 2, path
+    assert "機密檔案" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/p/.env.example",
+        "/p/environment.py",
+        "/p/docs/env.md",
+        "/p/kube/config.yaml",
+        "/p/.kube/config.yaml",
+        "/p/docker/config.json",
+        "/p/app/settings.py",
+    ],
+)
+def test_new_patterns_no_false_positive(path):
+    assert call("Read", path).returncode == 0, path
+
+
+def grep(glob, path="."):
+    payload = {"tool_name": "Grep", "tool_input": {"pattern": "KEY", "path": path, "glob": glob}}
+    return run_hook(HOOK, payload)
+
+
+@pytest.mark.parametrize(
+    "glob",
+    [
+        ".env*",
+        "*.pem",
+        "**/.env",
+        "secrets/*",
+        "*.{env,py}",
+        "{.npmrc,x}",
+        ".ENV*",
+        "[.]env",
+        "*.tf?ars",
+        "*.{pem",
+    ],
+)
+def test_grep_glob_targeting_secrets_blocked(glob):
+    r = grep(glob)
+    assert r.returncode == 2, glob
+    assert "機密檔案" in r.stderr
+
+
+@pytest.mark.parametrize("glob", ["*", "*.*", "**/*.py", "src/**", "*.{py,ts}", "*.md", "**/*"])
+def test_grep_ordinary_glob_allowed(glob):
+    assert grep(glob).returncode == 0, glob
+
+
+def test_glob_tool_not_checked_by_project_hook():
+    """Glob 工具只列檔名、不讀內容；專案層不攔（全域層會攔）。"""
+    r = run_hook(HOOK, {"tool_name": "Glob", "tool_input": {"pattern": ".env*"}})
+    assert r.returncode == 0
+
+
+def test_notebook_path_checked():
+    r = call("NotebookEdit", "/p/.env", key="notebook_path")
+    assert r.returncode == 2
+    assert call("NotebookEdit", "/p/a.ipynb", key="notebook_path").returncode == 0
+
+
+def bash(command):
+    return run_hook(HOOK, {"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat .env",
+        "cp ~/.ssh/id_rsa /tmp/x",
+        "cat config/secrets/db.yml",
+        "head -n 3 prod.env",
+        "cat ~/.netrc",
+        "docker compose --env-file=.env up",
+        "type C:\\proj\\.env",
+    ],
+)
+def test_bash_secret_blocked(command):
+    r = bash(command)
+    assert r.returncode == 2, command
+    assert "指令中出現機密路徑" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cat .env.example", 'git commit -m "rotate secrets"', "git status", "ls -la", "uv run pytest"],
+)
+def test_bash_ordinary_allowed(command):
+    assert bash(command).returncode == 0, command
+
+
+@pytest.mark.parametrize("command", [None, 1, ["cat", "x"]])
+def test_bash_non_string_command_fails_closed(command):
+    r = run_hook(HOOK, {"tool_name": "Bash", "tool_input": {"command": command}})
+    assert r.returncode == 2

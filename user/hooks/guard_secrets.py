@@ -5,7 +5,8 @@
 所以 Windows 原生環境也能運作。只用標準庫。
 
 - 檔案工具（Read/Edit/MultiEdit/Write/NotebookEdit/Grep/Glob）：比對 file_path、path、pattern、glob
-  （Grep 的 pattern 是搜尋文字，不是路徑，不比對）
+  （Grep 的 pattern 是搜尋文字，不是路徑，不比對）。Grep 的 glob 與 Glob 的 pattern 另外判斷
+  是否瞄準機密檔名（`.env*`、`*.pem` 擋，`*`、`**/*.py` 不擋）
 - Bash / PowerShell：把指令字串切成 token，任何 token 命中機密路徑就阻擋，不分讀取方式
   （cat、type、Get-Content、head、tail、less、more、copy、cp、python -c、node -e…）
 - 例外：.env.example、.env.sample、.env.template
@@ -16,24 +17,40 @@
 規則必須與 core/.claude/hooks/protect_files.py 一致（tests/test_guard_consistency.py 檢查）。
 """
 
+import fnmatch
 import json
 import re
 import sys
 from pathlib import PurePosixPath
 
 # ---- 與 protect_files.py 共用的模式（修改時兩邊一起改）----
-SECRET_NAMES = {".env", "id_rsa", "id_ed25519", "credentials.json"}
+SECRET_NAMES = {
+    ".env",
+    ".envrc",
+    ".netrc",
+    "_netrc",
+    ".npmrc",
+    ".pypirc",
+    ".git-credentials",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "credentials.json",
+}
 SECRET_PREFIXES = {".env."}
-SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
+SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".env", ".tfvars"}
 SECRET_DIRS = {"secrets", ".ssh", ".aws"}
-SECRET_DIR_PAIRS = {(".config", "gh")}
+SECRET_DIR_PAIRS = {(".config", "gh"), (".kube", "config"), (".docker", "config.json")}
 ALLOWED_NAMES = {".env.example", ".env.sample", ".env.template"}
+# 判斷 glob 是否瞄準機密檔時，「一般檔案」的範例；glob 也符合這些名稱時視為一般搜尋
+ORDINARY_NAMES = ("main.py", "README.md", "index.ts", "src")
+# 指令字串的切分字元：空白、引號、shell 運算子、括號、逗號、等號
+TOKEN_SPLIT = re.compile(r"""[\s'"`;|&<>(){}\[\],=]+""")
 # ---- 共用模式結束 ----
 
 FILE_KEYS = ("file_path", "notebook_path", "path", "pattern", "glob")
 SHELL_TOOLS = {"Bash", "PowerShell"}
-# 指令字串的切分字元：空白、引號、shell 運算子、括號、逗號、等號
-TOKEN_SPLIT = re.compile(r"""[\s'"`;|&<>(){}\[\],=]+""")
 
 
 def use_utf8_stdio():
@@ -79,6 +96,67 @@ def is_secret(path: str, extra_dirs=frozenset(), require_dir_separator=False) ->
     return any(
         pair == tuple(parts[i : i + 2]) for i in range(len(parts)) for pair in SECRET_DIR_PAIRS
     )
+
+
+def _expand_braces(pattern: str, limit=64):
+    """展開 glob 的 `{a,b}`（ripgrep 支援，fnmatch 不支援）；括號不成對或展開過多時回傳 None。"""
+    start = pattern.find("{")
+    if start == -1:
+        return None if "}" in pattern else [pattern]
+    depth = 0
+    for end in range(start, len(pattern)):
+        if pattern[end] == "{":
+            depth += 1
+        elif pattern[end] == "}":
+            depth -= 1
+            if depth == 0:
+                break
+    else:
+        return None
+    options, depth, current = [], 0, ""
+    for char in pattern[start + 1 : end]:
+        if char == "," and depth == 0:
+            options.append(current)
+            current = ""
+            continue
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        current += char
+    options.append(current)
+    results = []
+    for option in options:
+        expanded = _expand_braces(pattern[:start] + option + pattern[end + 1 :], limit)
+        if expanded is None:
+            return None
+        results.extend(expanded)
+        if len(results) > limit:
+            return None
+    return results
+
+
+def glob_targets_secret(pattern: str) -> bool:
+    """glob 的最後一段是否瞄準機密檔名：符合任一機密範例、且不符合任何一般範例。
+
+    `.env*`、`*.pem` 會擋；`*`、`*.*`、`**/*.py` 不擋。`{a,b}` 先展開；無法解析時視為機密。
+    """
+    alternatives = _expand_braces(pattern)
+    if alternatives is None:
+        return True
+    samples = (
+        sorted(SECRET_NAMES)
+        + [f"{p}x" for p in sorted(SECRET_PREFIXES)]
+        + [f"x{s}" for s in sorted(SECRET_SUFFIXES)]
+    )
+    ordinary = [n.lower() for n in ORDINARY_NAMES]
+    for alternative in alternatives:
+        parts = _parts(alternative)
+        if not parts:
+            continue
+        name = parts[-1]
+        if any(fnmatch.fnmatchcase(s, name) for s in samples) and not any(
+            fnmatch.fnmatchcase(o, name) for o in ordinary
+        ):
+            return True
+    return False
 
 
 def secret_in_command(command: str, extra_dirs=frozenset()):
@@ -131,7 +209,10 @@ def check(data, extra_dirs):
         if tool == "Grep" and key == "pattern":
             continue
         value = tool_input.get(key)
-        if isinstance(value, str) and value and is_secret(value, extra_dirs):
+        if not (isinstance(value, str) and value):
+            continue
+        is_glob = key == "glob" or (tool == "Glob" and key == "pattern")
+        if is_secret(value, extra_dirs) or (is_glob and glob_targets_secret(value)):
             block(
                 f"{value} 為機密檔案或資料夾，不可讀取或修改。需要設定值請詢問使用者或參考 .env.example"
             )

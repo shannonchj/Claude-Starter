@@ -13,6 +13,8 @@ SHARED = [
     "SECRET_DIRS",
     "SECRET_DIR_PAIRS",
     "ALLOWED_NAMES",
+    "ORDINARY_NAMES",
+    "TOKEN_SPLIT",
 ]
 GLOBAL_HOOK = REPO / "user" / "hooks" / "guard_secrets.py"
 PROJECT_HOOK = REPO / "core" / ".claude" / "hooks" / "protect_files.py"
@@ -27,7 +29,14 @@ def load(path):
 
 @pytest.mark.parametrize("name", SHARED)
 def test_patterns_match(name):
-    assert getattr(load(GLOBAL_HOOK), name) == getattr(load(PROJECT_HOOK), name), name
+    global_value, project_value = (
+        getattr(load(GLOBAL_HOOK), name),
+        getattr(load(PROJECT_HOOK), name),
+    )
+    if hasattr(global_value, "pattern"):  # 編譯過的 regex 比對原始字串與旗標
+        global_value = (global_value.pattern, global_value.flags)
+        project_value = (project_value.pattern, project_value.flags)
+    assert global_value == project_value, name
 
 
 SAMPLES = [
@@ -42,12 +51,67 @@ SAMPLES = [
     "~/.config/git/config",
     "secrets/x",
     "src/app.py",
+    ".envrc",
+    ".netrc",
+    "_netrc",
+    ".npmrc",
+    ".pypirc",
+    ".git-credentials",
+    "id_ecdsa",
+    "id_dsa",
+    "prod.env",
+    "main.tfvars",
+    "~/.kube/config",
+    "~/.docker/config.json",
+    "kube/config.yaml",
+    "environment.py",
 ]
 
 
 @pytest.mark.parametrize("path", SAMPLES)
 def test_is_secret_agrees(path):
     assert load(GLOBAL_HOOK).is_secret(path) == load(PROJECT_HOOK).is_secret(path), path
+
+
+# ---- 判斷邏輯一致（secret-guard-coverage）----
+
+GLOB_SAMPLES = [
+    ".env*",
+    "*.pem",
+    "**/.env",
+    "*.{env,py}",
+    "{.npmrc,x}",
+    "*.{pem",
+    "[.]env",
+    "*",
+    "*.*",
+    "**/*.py",
+    "src/**",
+    "*.{py,ts}",
+    "",
+]
+COMMAND_SAMPLES = [
+    "cat .env",
+    "cat .env.example",
+    'git commit -m "update secrets"',
+    "cp ~/.ssh/id_rsa /tmp",
+    "type C:\\x\\.env",
+    "cat ~/.kube/config",
+    "Get-Content -Path:prod.env",
+    "uv run pytest -q",
+]
+
+
+@pytest.mark.parametrize("pattern", GLOB_SAMPLES)
+def test_glob_agrees(pattern):
+    global_hook, project_hook = load(GLOBAL_HOOK), load(PROJECT_HOOK)
+    assert global_hook.glob_targets_secret(pattern) == project_hook.glob_targets_secret(pattern)
+
+
+@pytest.mark.parametrize("command", COMMAND_SAMPLES)
+def test_command_agrees(command):
+    global_hook, project_hook = load(GLOBAL_HOOK), load(PROJECT_HOOK)
+    assert global_hook.secret_in_command(command) == project_hook.secret_in_command(command)
 
 
 # A1 的全域 deny 也必須出現在 core 的 deny（A4）與 repo 自身的 deny（E2）

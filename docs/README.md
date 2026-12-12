@@ -19,6 +19,7 @@
 | Hook 跨平台 Python 啟動器（run_hook.sh） | [specs/2026-12-06-hook-python-launcher.md](specs/2026-12-06-hook-python-launcher.md) | 完成 | M25 |
 | Hook 的 git commit 判斷改用 shlex tokenize | [specs/2026-12-12-hook-git-tokenize.md](specs/2026-12-12-hook-git-tokenize.md) | 完成 | M27–M28 |
 | 產生器合併既有專案的 settings.json、雜物過濾、`--stack` 驗證 | [specs/2026-12-13-generator-merge-settings.md](specs/2026-12-13-generator-merge-settings.md) | 完成 | M29 |
+| 機密保護涵蓋率（專案層掃 Bash、Grep glob 判斷、擴充機密模式） | [specs/2026-12-13-secret-guard-coverage.md](specs/2026-12-13-secret-guard-coverage.md) | 完成 | M37 |
 | 7 Generator `--validate` / `--dry-run` | 尚未規劃（見 template-hardening spec 的 roadmap） | — | — |
 
 ## 其他

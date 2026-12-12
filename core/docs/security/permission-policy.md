@@ -17,7 +17,7 @@
 | allow | `git status/diff/log/switch/add`、唯讀的 `git branch`（不帶參數、`--list`、`--show-current`）、`ls`、`.env.example` 讀寫 | 常用唯讀與本地操作免確認；不 allow `cat`、`head`、`tail`、`type` 這類可讀任意檔的指令，讀檔一律走 Read 工具 |
 | ask | 新增 / 升級依賴：`uv add/remove`、`uv lock --upgrade`、`uv sync --upgrade`、`pip install`、`poetry add/update`、`npm install/i/update`、`pnpm add/update`、`yarn add/upgrade`、`cargo add`、`go get` | 落實「未經詢問不新增或升級依賴」 |
 | ask | 外部寫入：`gh release create/delete/edit`、`gh repo create/delete/edit`、`gh secret`、`gh variable`、`gh workflow run`、`gh pr close`、`gh issue close/delete` | 落實「寫入外部系統前先詢問」；`gh pr create` 不在其中，由 `/ship-pr` 涵蓋（授權範圍見 skill） |
-| deny | 任意深度的 `.env`、`.env.local`、`.env.*.local`、`.env.production`、`.env.development`、`.env.test`、`.env.staging`、`*.pem`、`*.key` 的 Read，`.env`、`*.pem`、`*.key` 的 Edit，`secrets/**` 的 Read | 機密檔案。明確列舉而不用 `.env*`，讓 `.env.example` 可讀；其他 `.env.*` 與 `.env.sample`、`.env.template` 例外由 `protect_files.py` 判斷。全域層（`user/settings.json`）另有同一組 deny 與 `~/.ssh`、`~/.aws`、`~/.config/gh` |
+| deny | 任意深度的 `.env`、`.env.local`、`.env.*.local`、`.env.production`、`.env.development`、`.env.test`、`.env.staging`、`*.pem`、`*.key`、`.envrc`、`.netrc`、`.npmrc`、`.pypirc`、`.git-credentials`、`*.tfvars` 的 Read，`.env`、`*.pem`、`*.key` 的 Edit，`secrets/**` 的 Read | 機密檔案。明確列舉而不用 `.env*`，讓 `.env.example` 可讀；其他 `.env.*`、`*.env` 與 `.env.sample`、`.env.template` 例外由 `protect_files.py` 判斷。全域層（`user/settings.json`）另有同一組 deny 與 `~/.ssh`、`~/.aws`、`~/.config/gh`、`~/.kube`、`~/.docker/config.json` |
 | deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/ship-pr` 只用明確路徑） |
 | stack | 各技術棧的測試 / lint / migration 指令；破壞性指令（如 `alembic downgrade`）deny | 見 `settings.stack.json` |
 
