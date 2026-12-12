@@ -128,3 +128,71 @@ def test_blocks_even_with_non_utf8_stdio():
     r = run_hook(HOOK, {"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}, env=env)
     assert r.returncode == 2, r.stderr
     assert "已阻擋" in r.stderr  # 訊息保持可讀
+
+
+def git(cwd, *args):
+    import subprocess
+
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture
+def repo_on(tmp_path):
+    """建立 tmp git repo，有一個 commit，切到指定分支後回傳路徑。"""
+
+    def make(branch):
+        git(tmp_path, "init", "-q", "-b", "main")
+        git(tmp_path, "commit", "-q", "--allow-empty", "-m", "init")
+        if branch != "main":
+            git(tmp_path, "switch", "-q", "-c", branch)
+        return tmp_path
+
+    return make
+
+
+def bash_in(command, cwd):
+    return run_hook(
+        HOOK, {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
+    )
+
+
+@pytest.mark.parametrize("branch", ["main", "master"])
+@pytest.mark.parametrize(
+    "command", ["git commit -m x", "git add . && git commit --amend --no-edit"]
+)
+def test_blocks_commit_on_protected_branch(repo_on, branch, command):
+    r = bash_in(command, repo_on(branch))
+    assert r.returncode == 2
+    assert f"目前在 {branch}" in r.stderr
+    assert "git switch -c" in r.stderr
+
+
+@pytest.mark.parametrize("branch", ["feat/x", "fix/main-typo"])
+def test_allows_commit_on_feature_branch(repo_on, branch):
+    assert bash_in("git commit -m x", repo_on(branch)).returncode == 0
+
+
+def test_allows_non_commit_on_main(repo_on):
+    cwd = repo_on("main")
+    for command in ("git status", "git switch -c feat/x", "git log -n 3"):
+        assert bash_in(command, cwd).returncode == 0
+
+
+def test_allows_first_commit_in_empty_repo(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    assert bash_in("git commit -m init", tmp_path).returncode == 0
+
+
+def test_allows_commit_outside_git_repo(tmp_path):
+    assert bash_in("git commit -m x", tmp_path).returncode == 0
+
+
+def test_allows_commit_on_detached_head(repo_on):
+    cwd = repo_on("main")
+    git(cwd, "switch", "-q", "--detach")
+    assert bash_in("git commit -m x", cwd).returncode == 0

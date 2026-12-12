@@ -7,6 +7,7 @@
 
 import json
 import re
+import subprocess
 import sys
 
 RULES = [
@@ -34,6 +35,35 @@ RULES = [
         "禁止 git commit -n（等同 --no-verify）跳過 git hooks",
     ),
 ]
+
+
+PROTECTED_BRANCHES = ("main", "master")
+GIT_COMMIT = re.compile(r"\bgit\s+commit\b", re.IGNORECASE)
+
+
+def current_branch(cwd):
+    """回傳 cwd 所在 repo 的分支名稱；不是 git repo、尚無 commit 或 detached HEAD 時回傳 None。"""
+    try:
+        r = subprocess.run(
+            ["git", "--no-optional-locks", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    branch = r.stdout.strip()
+    return branch if r.returncode == 0 and branch != "HEAD" else None
+
+
+def commit_on_protected_branch(command, cwd):
+    """在 main / master 上 commit 時回傳分支名稱。只看 hook 輸入的 cwd；沒有 cwd 時不檢查。"""
+    if not isinstance(cwd, str) or not cwd or not GIT_COMMIT.search(command):
+        return None
+    branch = current_branch(cwd)
+    return branch if branch in PROTECTED_BRANCHES else None
 
 
 def use_utf8_stdio():
@@ -69,6 +99,14 @@ def main():
         if re.search(pattern, command, re.IGNORECASE):
             print(f"已阻擋：{reason}\n指令：{command}", file=sys.stderr)
             sys.exit(2)
+    branch = commit_on_protected_branch(command, data.get("cwd"))
+    if branch:
+        print(
+            f"已阻擋：目前在 {branch}，不可直接 commit。請先 `git switch -c feat/<主題>`"
+            f"（或 fix/、chore/）再 commit\n指令：{command}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     sys.exit(0)
 
 
