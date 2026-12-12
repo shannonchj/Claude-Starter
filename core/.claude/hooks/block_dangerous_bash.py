@@ -10,6 +10,9 @@ import re
 import subprocess
 import sys
 
+# git 子命令前的全域選項：-c k=v、-p / -P、--opt、--opt=v（不含 -C，見 README 已知限制）
+GIT_OPTS = r"(?:\s+(?:(?-i:-c)\s+\S+|-[pP]|--[a-z][-a-z]*(?:=\S+)?))*"
+
 RULES = [
     (r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|~|\$HOME)(\s|$)", "禁止刪除根目錄或家目錄"),
     (
@@ -27,25 +30,27 @@ RULES = [
     (r"(curl|wget)[^|]*\|\s*(ba|z)?sh\b", "禁止下載後直接執行腳本"),
     (r"\bgh\s+pr\s+merge\b", "禁止由 Claude 合併 PR，請由使用者自行合併"),
     (
-        r"\bgit\s+(commit|push)\b.*\s--no-verify\b",
+        r"\bgit" + GIT_OPTS + r"\s+(commit|push)\b.*\s--no-verify\b",
         "禁止 --no-verify 跳過 git hooks；請修正 hook 回報的問題",
     ),
     (
-        r"\bgit\s+commit\b(\s+--?[a-zA-Z][-a-zA-Z]*)*\s+-[a-zA-Z]*n[a-zA-Z]*(\s|$)",
+        r"\bgit"
+        + GIT_OPTS
+        + r"\s+commit\b(\s+--?[a-zA-Z][-a-zA-Z]*)*\s+-[a-zA-Z]*n[a-zA-Z]*(\s|$)",
         "禁止 git commit -n（等同 --no-verify）跳過 git hooks",
     ),
 ]
 
 
 PROTECTED_BRANCHES = ("main", "master")
-GIT_COMMIT = re.compile(r"\bgit\s+commit\b", re.IGNORECASE)
+GIT_COMMIT = re.compile(r"\bgit" + GIT_OPTS + r"\s+commit\b", re.IGNORECASE)
 
 
 def current_branch(cwd):
     """回傳 cwd 所在 repo 的分支名稱；不是 git repo、尚無 commit 或 detached HEAD 時回傳 None。"""
     try:
         r = subprocess.run(
-            ["git", "--no-optional-locks", "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", "--no-optional-locks", "rev-parse", "--symbolic-full-name", "HEAD"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -54,8 +59,11 @@ def current_branch(cwd):
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    branch = r.stdout.strip()
-    return branch if r.returncode == 0 and branch != "HEAD" else None
+    ref = r.stdout.strip()
+    # 用完整 ref：有同名 tag 時 --abbrev-ref 會回傳 heads/main
+    if r.returncode != 0 or not ref.startswith("refs/heads/"):
+        return None
+    return ref.removeprefix("refs/heads/")
 
 
 def commit_on_protected_branch(command, cwd):

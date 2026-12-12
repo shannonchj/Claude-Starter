@@ -50,7 +50,7 @@ fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所�
 
 以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）、`git commit/push --no-verify` 與 `git commit -n`（跳過 git hooks）。
 
-另外，命令含 `git commit` 時會用 hook 輸入的 `cwd` 執行 `git rev-parse --abbrev-ref HEAD`，在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`。
+另外，命令含 `git commit`（包括前面帶 `-c k=v`、`-P`、`--no-pager` 等全域選項；`--no-verify`、`-n` 規則也一樣）時會用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`。
 
 ### 已知限制
 

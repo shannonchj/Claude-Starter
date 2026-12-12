@@ -120,3 +120,37 @@ def test_malformed_input_fails_closed(payload):
     r = run_hook(HOOK, payload)
     assert r.returncode == 2
     assert "已阻擋" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c x=y commit -m x",
+        "git --no-pager commit -m x",
+        "git -P commit -m x",
+        "git -C . commit -m x",
+    ],
+)
+def test_global_options_still_gated(repo, command):
+    r = gate(command, repo, verify=FAIL)
+    assert r.returncode == 2
+    assert "verify 未通過" in r.stderr
+
+
+def test_allows_committing_removal_of_secret_file(repo):
+    stage(repo, ".env", "API_KEY=x\n")
+    git(repo, "commit", "-q", "-m", "oops")
+    git(repo, "rm", "-q", "--cached", ".env")
+    r = gate("git commit -m untrack", repo)
+    assert r.returncode == 0, r.stderr
+
+
+def test_settings_command_fails_closed():
+    settings = json.loads((REPO / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    commands = [
+        h["command"]
+        for entry in settings["hooks"]["PreToolUse"]
+        for h in entry["hooks"]
+        if "pre_commit_gate.py" in h["command"]
+    ]
+    assert commands and all(c.rstrip().endswith("|| exit 2") for c in commands)

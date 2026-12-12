@@ -59,6 +59,9 @@ def test_blocks(command):
         "GH PR MERGE --auto",
         "git commit -nm x",
         "git commit --amend -n",
+        "git -c x=y commit --no-verify -m x",
+        "git --no-pager push --no-verify origin feat/x",
+        "git -P commit -n -m x",
     ],
 )
 def test_blocks_variants(command):
@@ -163,7 +166,15 @@ def bash_in(command, cwd):
 
 @pytest.mark.parametrize("branch", ["main", "master"])
 @pytest.mark.parametrize(
-    "command", ["git commit -m x", "git add . && git commit --amend --no-edit"]
+    "command",
+    [
+        "git commit -m x",
+        "git add . && git commit --amend --no-edit",
+        "git -c commit.gpgsign=false commit -m x",
+        "git --no-pager commit -m x",
+        "git -c user.name=x --no-pager commit -m x",
+        "git -P commit -m x",
+    ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
     r = bash_in(command, repo_on(branch))
@@ -196,3 +207,16 @@ def test_allows_commit_on_detached_head(repo_on):
     cwd = repo_on("main")
     git(cwd, "switch", "-q", "--detach")
     assert bash_in("git commit -m x", cwd).returncode == 0
+
+
+def test_git_dash_capital_c_stays_known_limit(repo_on):
+    """`git -C <dir> commit` 不在 cwd 的 repo commit；分支檢查不看它（README 已知限制）。"""
+    assert bash_in("git -C ../other commit -m x", repo_on("main")).returncode == 0
+
+
+def test_blocks_commit_on_main_with_same_named_tag(repo_on):
+    cwd = repo_on("main")
+    git(cwd, "tag", "main")
+    r = bash_in("git commit -m x", cwd)
+    assert r.returncode == 2
+    assert "目前在 main" in r.stderr

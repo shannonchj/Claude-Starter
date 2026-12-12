@@ -22,7 +22,10 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-GIT_COMMIT = re.compile(r"\bgit\s+commit\b", re.IGNORECASE)
+# 子命令前的全域選項（-c / -C 帶值、-p / -P、--opt[=v]）；-C 也檢查，寧可多跑一次關卡
+GIT_COMMIT = re.compile(
+    r"\bgit(?:\s+(?:-[cC]\s+\S+|-[pP]|--[a-z][-a-z]*(?:=\S+)?))*\s+commit\b", re.IGNORECASE
+)
 SECRET_CONTENT = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "私鑰"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key"),
@@ -73,7 +76,11 @@ def git(cwd, *args):
 
 def check_staged(top):
     is_secret = load_is_secret()
-    names = [n for n in git(top, "diff", "--cached", "--name-only", "-z").split("\0") if n]
+    names = [
+        n
+        for n in git(top, "diff", "--cached", "--name-only", "--diff-filter=d", "-z").split("\0")
+        if n
+    ]
     hits = [n for n in names if is_secret(n)]
     if hits:
         block(f"staged 檔案含機密檔：{', '.join(hits)}。請 `git restore --staged -- <path>` 移除")
