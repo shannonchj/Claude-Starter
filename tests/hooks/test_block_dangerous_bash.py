@@ -67,6 +67,9 @@ def test_blocks(command):
         "git --git-dir /x commit --no-verify -m x",
         "git --work-tree /w push --no-verify origin feat/x",
         "git -C ../other commit -n -m x",
+        "/usr/bin/git commit --no-verify -m x",
+        '"git" push --no-verify origin feat/x',
+        "git --namespace foo commit -n -m x",
     ],
 )
 def test_blocks_variants(command):
@@ -181,6 +184,10 @@ def bash_in(command, cwd):
         "git -P commit -m x",
         'git -c user.name="a b" commit -m x',
         "git -c user.name='a b' --no-pager commit -m x",
+        "git --namespace foo commit -m x",
+        "/usr/bin/git commit -m x",
+        '"git" commit -m x',
+        "ls && /opt/homebrew/bin/git commit -m x",
     ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
@@ -223,6 +230,7 @@ def test_allows_commit_on_detached_head(repo_on):
         "git --git-dir /x/.git commit -m x",
         "git --git-dir=/x/.git commit -m x",
         "git --work-tree /w commit -m x",
+        "git --git-dir /x/git/.git commit -m x",
     ],
 )
 def test_repo_switching_options_stay_known_limit(repo_on, command):

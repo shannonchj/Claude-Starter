@@ -24,9 +24,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 # 子命令前的全域選項（-c / -C、--git-dir / --work-tree 帶值，值可含引號；-p / -P、--opt[=v]）
 # 會切換 repo 的選項也檢查 cwd 的 repo，寧可多跑一次關卡
+# git 執行檔：git、/usr/bin/git、"git"、'git'；前面須是開頭、空白或 ; & | ( ` 引號，
+# 所以 `--git-dir /x/.git` 這種路徑裡的 .git 不算
+GIT_CMD = r"""(?:^|(?<=[\s;&|(`'"]))(?:[^\s;&|()`'"]*/)?git['"]?(?![\w.-])"""
 GIT_VAL = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
 GIT_COMMIT = re.compile(
-    r"\bgit(?:\s+(?:-[cC]\s+"
+    GIT_CMD
+    + r"(?:\s+(?:-[cC]\s+"
     + GIT_VAL
     + r"|-[pP]|--(?:git-dir|work-tree|namespace)\s+"
     + GIT_VAL

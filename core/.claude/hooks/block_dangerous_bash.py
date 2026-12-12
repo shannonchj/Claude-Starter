@@ -10,6 +10,9 @@ import re
 import subprocess
 import sys
 
+# git 執行檔：git、/usr/bin/git、"git"、'git'；前面須是開頭、空白或 ; & | ( ` 引號，
+# 所以 `--git-dir /x/.git` 這種路徑裡的 .git 不算
+GIT_CMD = r"""(?:^|(?<=[\s;&|(`'"]))(?:[^\s;&|()`'"]*/)?git['"]?(?![\w.-])"""
 # git 全域選項的值：可含 "..." 或 '...' 引號包住的空白
 GIT_VAL = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
 # git 子命令前的全域選項：-c k=v、-C <dir>、--git-dir / --work-tree <path>、-p / -P、--opt[=v]
@@ -26,7 +29,8 @@ GIT_OPTS = (
 GIT_OPTS_SAME_REPO = (
     r"(?:\s+(?:(?-i:-c)\s+"
     + GIT_VAL
-    + r"|-[pP]"
+    + r"|-[pP]|--namespace\s+"
+    + GIT_VAL
     + r"|--(?!git-dir\b|work-tree\b)[a-z][-a-z]*(?:="
     + GIT_VAL
     + r")?))*"
@@ -49,21 +53,18 @@ RULES = [
     (r"(curl|wget)[^|]*\|\s*(ba|z)?sh\b", "禁止下載後直接執行腳本"),
     (r"\bgh\s+pr\s+merge\b", "禁止由 Claude 合併 PR，請由使用者自行合併"),
     (
-        r"\bgit" + GIT_OPTS + r"\s+(commit|push)\b.*\s--no-verify\b",
+        GIT_CMD + GIT_OPTS + r"\s+(commit|push)\b.*\s--no-verify\b",
         "禁止 --no-verify 跳過 git hooks；請修正 hook 回報的問題",
     ),
     (
-        r"\bgit"
-        + GIT_OPTS
-        + r"\s+commit\b(\s+--?[a-zA-Z][-a-zA-Z]*)*\s+-[a-zA-Z]*n[a-zA-Z]*(\s|$)",
+        GIT_CMD + GIT_OPTS + r"\s+commit\b(\s+--?[a-zA-Z][-a-zA-Z]*)*\s+-[a-zA-Z]*n[a-zA-Z]*(\s|$)",
         "禁止 git commit -n（等同 --no-verify）跳過 git hooks",
     ),
 ]
 
 
 PROTECTED_BRANCHES = ("main", "master")
-# 開頭不接 . / - 或字元：避免把 `--git-dir /x/.git` 路徑裡的 git 當成指令
-GIT_COMMIT = re.compile(r"(?<![\w./-])git" + GIT_OPTS_SAME_REPO + r"\s+commit\b", re.IGNORECASE)
+GIT_COMMIT = re.compile(GIT_CMD + GIT_OPTS_SAME_REPO + r"\s+commit\b", re.IGNORECASE)
 
 
 def current_branch(cwd):

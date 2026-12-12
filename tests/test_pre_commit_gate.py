@@ -131,6 +131,9 @@ def test_malformed_input_fails_closed(payload):
         "git -C . commit -m x",
         'git -c user.name="a b" commit -m x',
         "git --git-dir .git commit -m x",
+        "git --namespace foo commit -m x",
+        "/usr/bin/git commit -m x",
+        '"git" commit -m x',
     ],
 )
 def test_global_options_still_gated(repo, command):
