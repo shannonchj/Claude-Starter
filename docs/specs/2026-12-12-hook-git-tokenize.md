@@ -20,6 +20,7 @@
 ## 非目標（第二階段，另開 PR）
 
 - 其他 git 規則（push 到 main、force push、`HEAD:main` refspec、`reset --hard`、`clean -f`）與 `rm` 規則仍用 regex
+  - push、rm、丟棄變更、`gh api` 合併 PR 已於 [2026-12-13-hook-tokenize-push-rm](2026-12-13-hook-tokenize-push-rm.md) 實作；`reset --hard`、`clean -f` 仍用 regex
 - git alias、變數展開
 - 不新增依賴；hook 仍是單一檔案
 

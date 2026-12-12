@@ -48,9 +48,9 @@ fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所�
 
 ## block_dangerous_bash.py：heuristic guard，不是 sandbox
 
-以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）。
+以 regex 比對命令字串，攔截：`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA/TABLE`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）。
 
-git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_invocations()`）。
+以下判斷不用 regex，而是先用 `shlex` 切 token（`walk_argvs()`；git 呼叫由 `git_invocations()` 取得）：git commit、git push、丟棄變更、rm、`gh api` 合併 PR。
 
 **設計原則：放行方向的判斷不依賴對其他程式行為的假設。**哪些程式會執行字串參數、哪些 git 選項會吃值、git 怎麼解析 alias、heredoc 本文會不會被執行，只要假設錯了就是繞過。所以這些情況一律往多擋的方向處理；需要列舉時只列舉確定安全的項目，漏列只會多擋。
 
@@ -60,30 +60,39 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
 - 以 `;`、`&&`、`||`、`|`、`&`、`(`、`)`、反引號、換行切成單一指令
 - 單一指令中**任何位置**檔名是 `git` 的 token（`/usr/bin/git`、`"git"`、黏在重導向後的 `<<<git` 也算）都當成 git 呼叫，所以 `sudo`、`timeout`、`xargs` 等前綴不必列舉
 - **參數字串沒有例外清單**：任何指令的參數字串，只要去掉引號與反斜線後含 `git` 字樣，且含空白或分界字元，就遞迴解析，例如 `sh -c`、`ssh`、`git rebase -x`、`git submodule foreach`、`echo ... | fish`、`python -c`。唯一不解析的情況是字串裡沒有 `git`
+- rm 與 gh 的參數字串只要含 `rm`、`gh` 或 `git` 字樣（`WATCH`）也一樣遞迴解析，例如 `bash -c 'rm -rf /'`
 - 第一個非選項 token 是主要子命令；不推測哪些全域選項會吃值，之後任何位置的 `commit` / `push` 也各自檢查
 - **在命令中以 `-c alias.*` 定義 alias 時阻擋**：不模擬 git 的 alias 解析（例如內建指令不能被 alias 覆蓋），因為無法確定實際執行的子命令
 - **commit / push 帶有設定時只放行確定安全的項目**：`-c` / `--config-env` 只放行 `user.*`、`color.*`、`advice.*`、`i18n.*`、`commit.gpgsign`、`core.editor`、`core.pager`、`core.quotepath`；命令中任何位置的 `GIT_*=` 賦值只放行 `GIT_EDITOR`、`GIT_SEQUENCE_EDITOR`、`GIT_PAGER`、`GIT_TERMINAL_PROMPT`、`GIT_AUTHOR_*`、`GIT_COMMITTER_*`。其他設定（例如 `core.hooksPath`、`include.path`、`GIT_CONFIG_*`、`GIT_DIR`）一律阻擋
 - **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`，或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
-- **巢狀超過 5 層**且命令含 `git` 字樣（去掉引號與反斜線後）時阻擋（fail-closed）
+- **push**：
+  - 略過會吃值的選項（`--repo`、`-o`、`--push-option`、`--receive-pack`、`--exec`；`--opt=value` 不吃）。第一個非選項 token 是 remote，其餘是 refspec；`--` 之後都是 refspec
+  - force：`-f`、短選項組合含 `f`（`-fu`）、`--force`、`--force-with-lease`、`--force-if-includes`（含 `--for` 以上的縮寫），或任何 refspec 以 `+` 開頭
+  - 目的分支：有 `:` 時取最後一個 `:` 之後，沒有就是整個 refspec；去掉 `refs/heads/` 或 `heads/` 後不分大小寫比對 `main` / `master`（涵蓋 `HEAD:main`、`:main` 刪除、`--delete main`）
+  - `--all`、`--mirror`、matching refspec（`:`、`+:`）、目的地含 `*` 一律阻擋
+  - 沒有寫 refspec，或 refspec 是 `HEAD` / `@`：目的地取決於目前分支。有 `-C`、`--git-dir`、`--work-tree` 時阻擋，要求明確寫出 `origin <分支>`；否則用 hook 的 `cwd` 判斷目前分支，在 main / master 上就阻擋
+- **丟棄變更**：`git checkout` 或 `git restore` 的參數含整個目錄的 pathspec（`.`、`./`、`..`、`../`、`:/`、`*`、`./*`）時阻擋。`git restore` 只有在帶 `--staged` / `-S`、而且沒有 `--worktree` / `-W`（含縮寫）時放行；`git stash clear` 阻擋
+- **rm**：任何位置檔名是 `rm` 的 token 都當成起點。不看遞迴旗標（不模擬選項縮寫；`rm *` 不加 `-r` 也會刪檔），目標去掉結尾 `/` 後屬於 `/`、`/*`、`~`、`~/*`、`$HOME`、`${HOME}`、`$HOME/*`、`${HOME}/*`、`.`、`./*`、`*`、`..`、`../*` 就阻擋；`--no-preserve-root`（含 `--n` 以上的縮寫）一律阻擋
+- **gh**：`gh api` 的任何參數含 `/pulls/<數字>/merge` 時阻擋
+- **巢狀超過 5 層**且命令含 `git` 字樣（去掉引號與反斜線後）時阻擋（fail-closed）；rm / gh 的解析遇到同樣情況且含 `git`、`rm`、`gh` 字樣時也阻擋
 
 ### 已知限制
 
-regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（測試中以 strict xfail 固定，修好時測試會提醒更新本段）：
+以下繞過方式**目前不會被攔截**（變數展開的兩條在測試中以 strict xfail 固定，修好時測試會提醒更新本段）：
 
-- `bash -c 'rm -rf /'`：包在引號或子 shell 中的命令
-- `git -C . push origin main`：git 全域參數放在子命令前
-- `git push origin HEAD:main`：refspec 形式
-- `rm -r -f /`：旗標分開寫
-- `rm -rf /*`：glob
-- `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR
+- `$GIT push origin main`、`rm -rf "$TARGET"`：變數展開，值在執行時才決定
+- `cd ../other && git push`、沒有 `cwd` 或 `cwd` 不是 git repo 時的 `git push`：沒有 refspec 時只用 hook 的 `cwd` 判斷目前分支
+- `push.default=matching`、`remote.<name>.push` 等設定造成的推送目的地：只看命令文字中的 refspec
+- rm 的目標只比對上述清單：`rm -rf /usr`、`rm -rf ~/.config` 等其他重要路徑不擋；`find -delete`、`unlink`、其他語言的刪除操作也不擋
+- `gh api graphql` 的 `mergePullRequest` mutation
 - `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（跳過 git hooks 的判斷仍涵蓋這些寫法）
 
 **git commit 判斷的範圍**：只判斷命令文字裡寫明的內容，包括巢狀字串、命令替換、`-c` 設定與 `GIT_*=` 賦值。執行時才決定的內容不在範圍內：變數展開（`$GIT commit`、`git $FLAGS`）、跳脫序列組出的文字（`$'\x67it'`）、從檔案或網路讀進來的命令、`.gitconfig` 的 alias 與 `core.hooksPath`、session 中已存在的環境變數、script 檔內的命令。這些由 GitHub branch protection 與 CI 把關。
 
-為了不漏擋，以下寫法會被多擋：任何字串提到 git 指令，例如 `echo "git commit -n"`、`git commit -m "docs: git commit -n"`；在 main 上 `grep "git commit"` 也會被當成 commit，請改用 Grep 工具。heredoc 本文也會被解析，所以 commit 訊息提到這些文字時，請用 Write 工具把訊息寫進檔案，再執行 `git commit -F <檔案>`（檔案內容在範圍外）。另外：`git log --grep commit -n 3` 這類任何位置出現 `commit` 的寫法、不在安全清單上的 `-c` 設定與 `GIT_*` 賦值、引號內的 `&&` 與 `;`（當成分界）、`#` 後的內容（不視為註解）、heredoc / here-string 本文裡的 git 指令文字，也都會被解析或阻擋。
+為了不漏擋，以下寫法會被多擋：任何字串提到 git 指令，例如 `echo "git commit -n"`、`git commit -m "docs: git commit -n"`；在 main 上 `grep "git commit"` 也會被當成 commit，請改用 Grep 工具。heredoc 本文也會被解析，所以 commit 訊息提到這些文字時，請用 Write 工具把訊息寫進檔案，再執行 `git commit -F <檔案>`（檔案內容在範圍外）。push / rm / gh / 丟棄變更也會多擋：`echo rm -rf /`、`git rm -r --cached .`（任何位置的 `rm` 都是起點）、commit 訊息提到 `rm -rf *` 或 `git push --force`、`echo "DROP TABLE"`、`git stash push -m clear`、`git restore -s HEAD~1 .`；在 main 上 `git log --grep push` 這類任何位置出現 `push` 的寫法。另外：`git log --grep commit -n 3` 這類任何位置出現 `commit` 的寫法、不在安全清單上的 `-c` 設定與 `GIT_*` 賦值、引號內的 `&&` 與 `;`（當成分界）、`#` 後的內容（不視為註解）、heredoc / here-string 本文裡的 git 指令文字，也都會被解析或阻擋。
 
-其他規則（regex）未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
+regex 規則（reset --hard、clean -f、chmod 777、curl | sh、gh pr merge、SQL）未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
 push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（見 `docs/security/permission-policy.md`「GitHub 端防護」）。
 需要真正的隔離時，使用 Sandbox（`docs/security/sandbox-policy.md`）與 permission deny 規則，不要以增加 regex 代替。
 

@@ -6,13 +6,11 @@ from conftest import REPO, run_hook
 HOOK = REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
 
 # 已知繞過：README「已知限制」逐條列出；strict=True 代表哪天被攔到會提醒更新文件
+# 原本的 6 條（bash -c 'rm -rf /'、git -C . push origin main 等）已改用 token 判斷，移到 PUSH_BLOCKS / RM_BLOCKS。
+# 剩下的是變數展開：值在執行時才決定，hook 只看到變數名稱
 KNOWN_GAPS = [
-    "bash -c 'rm -rf /'",
-    "git -C . push origin main",
-    "git push origin HEAD:main",
-    "rm -r -f /",
-    "rm -rf /*",
-    "gh api -X PUT repos/o/r/pulls/1/merge",
+    "$GIT push origin main",
+    'rm -rf "$TARGET"',
 ]
 
 
@@ -156,7 +154,6 @@ def test_unparsable_command_uses_fallback(command, code):
         "git clean -n",
         "chmod 755 a.sh",
         "curl -o f.tar.gz https://x",
-        'echo "DROP TABLE"',
         "git status",
         "gh pr view 6",
         "gh pr create --base main",
@@ -174,7 +171,7 @@ def test_allows(command):
 
 @pytest.mark.parametrize("command", KNOWN_GAPS)
 @pytest.mark.xfail(
-    strict=True, reason="regex 無法完整解析 shell，見 core/.claude/hooks/README.md 已知限制"
+    strict=True, reason="變數展開屬於範圍外，見 core/.claude/hooks/README.md 已知限制"
 )
 def test_known_gaps(command):
     assert bash(command).returncode == 2
@@ -441,3 +438,169 @@ def test_allows_safe_config_and_heredoc_flows(command):
 )
 def test_blocks_heredoc_and_here_string_bodies(command):
     assert bash(command).returncode == 2
+
+
+# ---- push / rm / gh / 丟棄變更改用 token 判斷（hook-tokenize-push-rm）----
+
+PUSH_BLOCKS = [
+    "git push origin HEAD:main",
+    "git push origin feat:main",
+    "git push origin +feat",
+    "git push origin +feat:main",
+    "git push -fu origin feat",
+    "git push --force-with-lease origin feat",
+    "git push --force-if-includes origin feat",
+    "git push --forc origin feat",
+    "git push --all",
+    "git push --mirror origin",
+    "git push origin :main",
+    "git push origin --delete main",
+    "git push origin refs/heads/main",
+    "git push origin heads/main",
+    "git push origin feat:refs/heads/MAIN",
+    "git push origin :",
+    "git push origin +:",
+    "git push origin 'refs/heads/*:refs/heads/*'",
+    "git -C . push origin main",
+    "git -C /x push",
+    "git -C /x push origin HEAD",
+    "git --git-dir /x/.git push origin @",
+    "git push -o ci.skip origin main",
+    "git push --repo=origin origin main",
+    "git push --repo origin origin main",
+    "git push origin -- main",
+    "bash -c 'git push origin HEAD:main'",
+]
+
+RM_BLOCKS = [
+    "rm -rf ~/",
+    "rm -rf ~",
+    'rm -rf "$HOME"',
+    "rm -rf ${HOME}/*",
+    "rm -r -f /",
+    "rm -rf /*",
+    "rm -rf //",
+    "rm --recursive --force /",
+    "rm --rec -f /",
+    "rm -Rf .",
+    "rm -rf ./",
+    "rm -rf *",
+    "rm -rf ..",
+    "rm *",
+    "rm -f /*",
+    "rm -rf --no-preserve-root /tmp/x",
+    "rm -rf --no /tmp/x",
+    "rm -rf -- /",
+    "sudo rm -rf /",
+    "/bin/rm -rf /",
+    "bash -c 'rm -rf /'",
+    "find . -exec rm -rf / \\;",
+    "echo rm -rf /",
+    "git rm -r --cached .",
+]
+
+OTHER_BLOCKS = [
+    "gh api -X PUT repos/o/r/pulls/1/merge",
+    "gh api --method PUT /repos/o/r/pulls/12/merge",
+    'psql -c "DROP TABLE users"',
+    'echo "DROP TABLE"',
+    "git checkout -- .",
+    "git checkout .",
+    "git checkout HEAD -- ./",
+    "git checkout -- ..",
+    "git restore .",
+    "git restore :/",
+    "git restore '*'",
+    "git restore --staged --worktree .",
+    "git restore -SW .",
+    "git restore --staged --wor .",
+    "git restore -s HEAD~1 .",
+    "git restore -sS .",
+    "git stash clear",
+]
+
+
+@pytest.mark.parametrize("command", PUSH_BLOCKS + RM_BLOCKS + OTHER_BLOCKS)
+def test_blocks_tokenized(command):
+    r = bash(command)
+    assert r.returncode == 2, r.stderr
+    assert "已阻擋" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin feat",
+        "git push -u origin feat/x",
+        "git push origin feat:feat",
+        "git push origin feat && echo main",
+        "git push origin mainline",
+        "git push origin feat/main-fix",
+        "git push --follow-tags origin feat",
+        "git push --no-force-with-lease origin feat",
+        "git push -o main origin feat",
+        "git -C /x push origin feat",
+        "rm -rf build",
+        "rm -rf ./dist",
+        "rm -rf node_modules",
+        "rm file.txt",
+        "rm -f ./x.log",
+        "rm -rf ~/tmp/cache",
+        "rm *.log",
+        "git checkout -b feat/x",
+        "git checkout main",
+        "git checkout -- src/a.py",
+        "git restore --staged .",
+        "git restore -S src/a.py",
+        "git restore src/a.py",
+        "git stash list",
+        "git stash",
+        "gh pr view 1",
+        "gh api repos/o/r/pulls/1",
+    ],
+)
+def test_allows_tokenized_rules(command):
+    r = bash(command)
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("git push origin HEAD:main", "禁止直接 push 到 main/master"),
+        ("git push -f origin feat", "禁止 force push"),
+        ("git push --all", "--all"),
+        ("git -C /x push", "請明確寫出"),
+        ("rm -rf /", "禁止刪除根目錄"),
+        ("git stash clear", "丟棄"),
+        ("gh api -X PUT repos/o/r/pulls/1/merge", "禁止由 Claude 合併 PR"),
+    ],
+)
+def test_tokenized_reasons(command, reason):
+    assert reason in bash(command).stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push",
+        "git push origin",
+        "git push origin HEAD",
+        "git push -u origin HEAD",
+        "git push origin @",
+    ],
+)
+def test_blocks_push_without_refspec_on_main(repo_on, command):
+    r = bash_in(command, repo_on("main"))
+    assert r.returncode == 2
+    assert "禁止直接 push 到 main/master" in r.stderr
+
+
+@pytest.mark.parametrize("command", ["git push", "git push origin", "git push -u origin HEAD"])
+def test_allows_push_without_refspec_on_feature_branch(repo_on, command):
+    assert bash_in(command, repo_on("feat/x")).returncode == 0
+
+
+def test_allows_push_without_refspec_outside_git_repo(tmp_path):
+    """cwd 不是 git repo 時無法確認目前分支，與 commit 檢查一致地放行（README 已知限制）。"""
+    assert bash_in("git push", tmp_path).returncode == 0
