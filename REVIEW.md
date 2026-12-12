@@ -26,6 +26,7 @@ claude-starter 本身的 PR review 規則（`.github/workflows/claude-code-revie
 - `uv.lock`
 - `review-scope` 中標為 `exclude` 的檔案
 - 模板中刻意保留的 `<...>` 佔位內容
+- `block_dangerous_bash.py` git commit 判斷範圍外的寫法：執行時才決定的內容（變數展開、`.gitconfig` 的 alias 與 `core.hooksPath`、`GIT_CONFIG_*` 環境變數、從檔案或網路讀入的命令、script 檔內的命令）。範圍見 `core/.claude/hooks/README.md`「git commit 判斷的範圍」；命令文字裡寫明卻漏擋的 git 呼叫仍是 Important
 
 ## Review coverage
 
