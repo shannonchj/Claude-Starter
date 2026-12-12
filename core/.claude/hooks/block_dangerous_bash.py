@@ -2,8 +2,9 @@
 """PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
 
 這是 heuristic guard，不是 sandbox，已知繞過方式見同目錄 README.md。
-- git commit 相關判斷（main/master 上 commit、--no-verify、commit -n）：先用 shlex 切 token 再判斷
-- 其他規則：regex 比對命令字串
+- git commit / push、丟棄變更（checkout / restore 整個目錄、stash clear）、rm、gh api 合併 PR：
+  先用 shlex 切 token（參數字串遞迴解析）再判斷
+- 其他規則（reset --hard、clean -f、chmod 777、curl | sh、gh pr merge、破壞性 SQL）：regex 比對命令字串
 輸入無法解析時 fail-closed（exit 2）；注意其他非 0 exit code 在 Claude Code 中會被當成放行。
 """
 
@@ -17,22 +18,14 @@ import subprocess
 import sys
 from typing import NamedTuple
 
+MERGE_PR_REASON = "禁止由 Claude 合併 PR，請由使用者自行合併"
 RULES = [
-    (r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|~|\$HOME)(\s|$)", "禁止刪除根目錄或家目錄"),
-    (
-        r"\bgit\s+push\b.*\s(origin\s+)?(main|master)(\s|$)",
-        "禁止直接 push 到 main/master，請推送分支並開 PR",
-    ),
-    (
-        r"\bgit\s+push\b.*(--force\b|\s-f\b)",
-        "禁止 force push；如確有需要請由使用者手動執行",
-    ),
     (r"\bgit\s+reset\s+--hard\b", "禁止 git reset --hard，可能遺失未提交的變更"),
     (r"\bgit\s+clean\s+-[a-zA-Z]*f", "禁止 git clean -f，可能刪除未追蹤檔案"),
-    (r"\b(DROP\s+(DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b", "禁止執行破壞性 SQL"),
+    (r"\b(DROP\s+(DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b", "禁止執行破壞性 SQL"),
     (r"\bchmod\s+(-R\s+)?777\b", "禁止 chmod 777"),
     (r"(curl|wget)[^|]*\|\s*(ba|z)?sh\b", "禁止下載後直接執行腳本"),
-    (r"\bgh\s+pr\s+merge\b", "禁止由 Claude 合併 PR，請由使用者自行合併"),
+    (r"\bgh\s+pr\s+merge\b", MERGE_PR_REASON),
 ]
 
 PROTECTED_BRANCHES = ("main", "master")
@@ -199,9 +192,66 @@ def unverifiable_config(call):
     return call.subcommand in HOOK_SUBCOMMANDS and not all(is_safe_config(c) for c in call.config)
 
 
-def should_recurse(token):
-    """參數字串去掉引號與反斜線後含 git 字樣、且含空白或 shell 分界字元時，當成可能被執行的命令。"""
-    return GIT_WORD.search(QUOTING.sub("", token)) is not None and bool(COMMAND_CHARS.search(token))
+def should_recurse(token, watch_re=GIT_WORD):
+    """參數字串去掉引號與反斜線後符合 watch_re、且含空白或 shell 分界字元時，當成可能被執行的命令。"""
+    return watch_re.search(QUOTING.sub("", token)) is not None and bool(COMMAND_CHARS.search(token))
+
+
+class ArgvLevel(NamedTuple):
+    """一層命令字串的解析結果：commands 是各指令的 argv；nested 以 (指令索引, token 索引) 對應遞迴解析的參數字串。"""
+
+    commands: list
+    nested: dict
+
+
+def argv_tree(command, watch_re, depth=0):
+    """切指令，並遞迴解析符合 should_recurse 的參數字串。巢狀過深時丟出 UnparsableCommand；
+    shlex 無法解析時改用備援切詞。"""
+    if depth > MAX_DEPTH:
+        raise UnparsableCommand("巢狀字串過深")
+    try:
+        commands = split_commands(command)
+    except UnparsableCommand:
+        commands = fallback_commands(command)
+    nested = {
+        (ci, ti): argv_tree(token, watch_re, depth + 1)
+        for ci, argv in enumerate(commands)
+        for ti, token in enumerate(argv)
+        if should_recurse(token, watch_re)
+    }
+    return ArgvLevel(commands, nested)
+
+
+def walk_argvs(command, watch_re, depth=0):
+    """回傳命令與其巢狀參數字串中的所有 argv（list of list）。例外同 argv_tree。"""
+    out = []
+
+    def visit(level):
+        for ci, argv in enumerate(level.commands):
+            out.append(argv)
+            for ti in range(len(argv)):
+                if (ci, ti) in level.nested:
+                    visit(level.nested[(ci, ti)])
+
+    visit(argv_tree(command, watch_re, depth))
+    return out
+
+
+def _level_git_calls(level, env):
+    env = tuple(env) + tuple(
+        "env:" + token
+        for argv in level.commands
+        for token in argv
+        if (m := GIT_ENV_ASSIGNMENT.match(token)) and m.group(1) not in SAFE_GIT_ENV
+    )
+    calls = []
+    for ci, argv in enumerate(level.commands):
+        for ti, token in enumerate(argv):
+            if basename(token) == "git":
+                calls.extend(parse_git(argv[ti:], env))
+            if (ci, ti) in level.nested:
+                calls.extend(_level_git_calls(level.nested[(ci, ti)], env))
+    return calls
 
 
 def git_invocations(command, depth=0, env=()):
@@ -211,26 +261,7 @@ def git_invocations(command, depth=0, env=()):
     - 任何指令的參數字串（should_recurse 為真者）一律遞迴解析，沒有例外清單
     - 命令中任何位置的 GIT_*=... 賦值（不在 SAFE_GIT_ENV）都附加到這一層與巢狀的每個 git 呼叫
     """
-    if depth > MAX_DEPTH:
-        raise UnparsableCommand("巢狀字串過深")
-    try:
-        commands = split_commands(command)
-    except UnparsableCommand:
-        commands = fallback_commands(command)
-    env = tuple(env) + tuple(
-        "env:" + token
-        for argv in commands
-        for token in argv
-        if (m := GIT_ENV_ASSIGNMENT.match(token)) and m.group(1) not in SAFE_GIT_ENV
-    )
-    calls = []
-    for argv in commands:
-        for i, token in enumerate(argv):
-            if basename(token) == "git":
-                calls.extend(parse_git(argv[i:], env))
-            if should_recurse(token):
-                calls.extend(git_invocations(token, depth + 1, env))
-    return calls
+    return _level_git_calls(argv_tree(command, GIT_WORD, depth), env)
 
 
 def is_no_verify(token):
@@ -283,6 +314,196 @@ def skips_hooks(call):
         return commit_skips_hooks(call.args)
     if call.subcommand == "push":
         return push_skips_hooks(call.args)
+    return False
+
+
+# ---------------------------------------------------------------- push、丟棄變更、rm、gh
+
+# rm 與 gh 用 walk_argvs 取得 argv；參數字串含這些字樣時遞迴解析
+WATCH = re.compile(r"\b(git|rm|gh)\b", re.IGNORECASE)
+
+PUSH_REASON = "禁止直接 push 到 main/master，請推送分支並開 PR"
+FORCE_REASON = "禁止 force push；如確有需要請由使用者手動執行"
+PUSH_ALL_REASON = "禁止 git push --all / --mirror、matching refspec（: 或 +:）與含 * 的 refspec：會一併推送 main/master"
+PUSH_SWITCHED_REASON = (
+    "git -C / --git-dir / --work-tree 的 push 沒有寫出目的分支，無法確認是否推送到 main/master；"
+    "請明確寫出 `git push origin <分支>`"
+)
+DISCARD_REASON = (
+    "禁止丟棄整個目錄的未提交變更（git checkout / restore 整個目錄、git stash clear）；"
+    "請指定檔案，或由使用者手動執行"
+)
+RM_REASON = "禁止刪除根目錄、家目錄或整個目前目錄（rm 的目標是 /、~、$HOME、.、..、* 等）"
+
+PUSH_VALUE_OPTS = {"--repo", "-o", "--push-option", "--receive-pack", "--exec"}
+# git 接受長選項的唯一縮寫：名稱是這些選項的前綴、且至少到 --for 時都當成 force（列舉危險的一方）
+FORCE_LONG = ("--force", "--force-with-lease", "--force-if-includes")
+FORCE_MIN_ABBREV = len("--for")
+PUSH_ALL_LONG = ("--all", "--mirror")
+PUSH_ALL_MIN_ABBREV = len("--al")
+CURRENT_BRANCH_REFS = {"head", "@"}
+# 代表整個目錄（或整個 repo）的 pathspec
+WHOLE_TREE_PATHS = {".", "./", "..", "../", ":/", "*", "./*"}
+RM_DANGEROUS_TARGETS = {
+    "/",
+    "/*",
+    "~",
+    "~/*",
+    "$home",
+    "${home}",
+    "$home/*",
+    "${home}/*",
+    ".",
+    "./*",
+    "*",
+    "..",
+    "../*",
+}
+NO_PRESERVE_ROOT = "--no-preserve-root"
+NO_PRESERVE_ROOT_MIN_ABBREV = len("--n")
+MERGE_API = re.compile(r"/pulls/\d+/merge\b", re.IGNORECASE)
+
+
+def _abbrev_of(token, names, min_len):
+    name = token.split("=", 1)[0]
+    return len(name) >= min_len and any(full.startswith(name) for full in names)
+
+
+def parse_push(args):
+    """回傳 (force, push_all, positional)；positional[0] 是 remote，其餘是 refspec。"""
+    force = push_all = False
+    positional, i = [], 0
+    while i < len(args):
+        token = args[i]
+        if token == "--":
+            positional.extend(args[i + 1 :])
+            break
+        if token.startswith("--"):
+            force = force or _abbrev_of(token, FORCE_LONG, FORCE_MIN_ABBREV)
+            push_all = push_all or _abbrev_of(token, PUSH_ALL_LONG, PUSH_ALL_MIN_ABBREV)
+            if token in PUSH_VALUE_OPTS:
+                i += 1
+        elif token.startswith("-") and len(token) > 1:
+            for pos, ch in enumerate(token[1:], start=1):
+                if ch == "f":
+                    force = True
+                if ch == "o":
+                    if pos == len(token) - 1:
+                        i += 1  # 值在下一個 token
+                    break  # 其餘字元是值
+        else:
+            positional.append(token)
+        i += 1
+    return force, push_all, positional
+
+
+def refspec_destination(spec):
+    """回傳 refspec 的目的分支（小寫、去掉 refs/heads/ 或 heads/）；
+    matching refspec（: 或 +:）回傳 "*"；目的地取決於目前分支時回傳 None。"""
+    spec = spec.lstrip("+")
+    src, colon, dst = spec.rpartition(":")
+    if not colon:
+        src, dst = spec, ""
+    if not dst:
+        if colon and not src:
+            return "*"
+        dst = src
+        if dst.lower() in CURRENT_BRANCH_REFS:
+            return None
+    dst = dst.lower()
+    for prefix in ("refs/heads/", "heads/"):
+        if dst.startswith(prefix):
+            dst = dst[len(prefix) :]
+            break
+    return dst
+
+
+def push_violation(call, cwd):
+    """push 違規時回傳阻擋原因，否則回傳 None。"""
+    force, push_all, positional = parse_push(call.args)
+    refspecs = positional[1:]
+    if force or any(r.startswith("+") for r in refspecs):
+        return FORCE_REASON
+    if push_all:
+        return PUSH_ALL_REASON
+    depends_on_current = not refspecs
+    for spec in refspecs:
+        dst = refspec_destination(spec)
+        if dst is None:
+            depends_on_current = True
+        elif "*" in dst:
+            return PUSH_ALL_REASON
+        elif dst in PROTECTED_BRANCHES:
+            return PUSH_REASON
+    if depends_on_current:
+        if call.switches_repo:
+            return PUSH_SWITCHED_REASON
+        if isinstance(cwd, str) and cwd and current_branch(cwd) in PROTECTED_BRANCHES:
+            return PUSH_REASON
+    return None
+
+
+def _short_flags(args, value_chars=""):
+    """短選項叢集中的字元；遇到吃值的字元就停止（其餘是值）。"""
+    flags = set()
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("-") and not token.startswith("--") and len(token) > 1:
+            for ch in token[1:]:
+                if ch in value_chars:
+                    break
+                flags.add(ch)
+    return flags
+
+
+def discards_changes(call):
+    """git checkout / restore 整個目錄，或 git stash clear 時回傳 True。"""
+    args = call.args
+    if call.subcommand == "stash":
+        return "clear" in args
+    if call.subcommand not in ("checkout", "restore"):
+        return False
+    if not any(a in WHOLE_TREE_PATHS for a in args):
+        return False
+    if call.subcommand == "checkout":
+        return True
+    # restore 只有「明確只動 index」時放行：--staged / -S，而且沒有 --worktree / -W（可縮寫）
+    flags = _short_flags(args, value_chars="s")
+    staged = "--staged" in args or "S" in flags
+    worktree = "W" in flags or any(
+        a.startswith("--") and _abbrev_of(a, ("--worktree",), len("--wo")) for a in args
+    )
+    return not staged or worktree
+
+
+def rm_violation(argv):
+    """argv 中任何位置 basename 是 rm 的 token 都當成起點；目標屬於危險清單時回傳 True。"""
+    for i, token in enumerate(argv):
+        if basename(token) != "rm":
+            continue
+        rest, options_done = argv[i + 1 :], False
+        for arg in rest:
+            if not options_done and arg == "--":
+                options_done = True
+                continue
+            if not options_done and arg.startswith("--"):
+                if _abbrev_of(arg, (NO_PRESERVE_ROOT,), NO_PRESERVE_ROOT_MIN_ABBREV):
+                    return True
+                continue
+            if not options_done and arg.startswith("-") and len(arg) > 1:
+                continue
+            target = arg.lower()
+            target = target.rstrip("/") or ("/" if target.startswith("/") else target)
+            if target in RM_DANGEROUS_TARGETS:
+                return True
+    return False
+
+
+def gh_merge_api(argv):
+    for i, token in enumerate(argv):
+        if basename(token) == "gh" and any(MERGE_API.search(a) for a in argv[i + 1 :]):
+            return True
     return False
 
 
@@ -385,6 +606,25 @@ def main():
             "（可能改變 hooks 或 repo）；請拿掉後再執行",
             command,
         )
+    for call in calls:
+        if call.subcommand == "push":
+            reason = push_violation(call, data.get("cwd"))
+            if reason:
+                block(reason, command)
+        if discards_changes(call):
+            block(DISCARD_REASON, command)
+    try:
+        argvs = walk_argvs(command, WATCH)
+    except UnparsableCommand as exc:
+        if WATCH.search(QUOTING.sub("", command)):
+            block(
+                f"無法解析指令（{exc}），無法確認 rm / gh 指令是否安全。請拆成較簡單的指令", command
+            )
+        argvs = []
+    if any(rm_violation(a) for a in argvs):
+        block(RM_REASON, command)
+    if any(gh_merge_api(a) for a in argvs):
+        block(MERGE_PR_REASON, command)
     branch = commit_on_protected_branch(calls, data.get("cwd"))
     if branch:
         block(
