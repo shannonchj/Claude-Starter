@@ -35,6 +35,8 @@ OPTIONAL_HOOKS = {
     "session-start": ("session_start.py", "SessionStart"),
 }
 LOCAL_EXAMPLE = ".claude/settings.local.json.example"
+# 作業系統產生的雜物，不複製到目標專案
+JUNK_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def available_stacks():
@@ -49,6 +51,7 @@ def copy_tree(src: Path, dst: Path, force: bool, skip=()):
             path.is_dir()
             or rel.as_posix() in skip
             or path.name == ".gitkeep"
+            or path.name in JUNK_NAMES
             or "__pycache__" in rel.parts
             or path.suffix == ".pyc"
         ):
@@ -84,6 +87,114 @@ def merge_settings(base: dict, extra: dict) -> dict:
             continue
         else:
             result[key] = value
+    return result
+
+
+# 產生的格式：sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh guard <script>
+# 舊格式：python3 -X utf8 "$CLAUDE_PROJECT_DIR"/.claude/hooks/<script>
+HOOK_SCRIPT = re.compile(r"\.claude/hooks/(?:run_hook\.sh\s+\w+\s+)?([\w.-]+\.py)")
+
+
+def _hook_items(settings: dict):
+    """逐一產生 (event, matcher, hook 項目)；忽略格式不符的部分。"""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return
+    for event, entries in hooks.items():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("hooks"), list):
+                continue
+            for item in entry["hooks"]:
+                yield event, entry.get("matcher"), item
+
+
+def _item_script(item):
+    command = item.get("command") if isinstance(item, dict) else None
+    if not isinstance(command, str):
+        return None
+    match = HOOK_SCRIPT.search(command)
+    return match.group(1) if match else None
+
+
+def hook_scripts(settings: dict) -> set:
+    """settings 中所有 hook 指令引用的 `.claude/hooks/<name>.py` 檔名（run_hook.sh 本身不算）。"""
+    scripts = {_item_script(item) for _, _, item in _hook_items(settings)}
+    scripts.discard(None)
+    return scripts
+
+
+def merge_into_existing(existing: dict, template: dict, managed_scripts) -> dict:
+    """把模板 settings 合併進既有 settings，既有內容優先保留。
+
+    - permissions：清單取聯集，保持既有順序，模板新增的項目接在後面；純量保留既有值
+    - hooks：引用 managed_scripts 的舊 hook 項目，若與模板同 event、同 matcher 的項目不同，
+      就移除該項目（hooks 清空的 entry、entry 清空的 event 一併移除），再加入模板版本；
+      已存在的項目不重複加入，所以重複執行結果相同
+    - 其他鍵（`_` 開頭除外）：既有設定沒有時才加入
+    """
+    result = json.loads(json.dumps(existing))
+    template_items = [
+        (event, matcher, item)
+        for event, matcher, item in _hook_items(template)
+        if not str(event).startswith("_")
+    ]
+
+    hooks = result.get("hooks")
+    if isinstance(hooks, dict):
+        for event in list(hooks):
+            entries = hooks[event]
+            if not isinstance(entries, list):
+                continue
+            kept_entries = []
+            for entry in entries:
+                if not isinstance(entry, dict) or not isinstance(entry.get("hooks"), list):
+                    kept_entries.append(entry)
+                    continue
+                matcher = entry.get("matcher")
+                entry["hooks"] = [
+                    item
+                    for item in entry["hooks"]
+                    if _item_script(item) not in managed_scripts
+                    or (event, matcher, item) in template_items
+                ]
+                if entry["hooks"]:
+                    kept_entries.append(entry)
+            if kept_entries:
+                hooks[event] = kept_entries
+            else:
+                del hooks[event]
+
+    for key, value in template.items():
+        if key.startswith("_"):
+            continue
+        if key == "permissions" and isinstance(value, dict):
+            perms = result.setdefault("permissions", {})
+            for kind, rules in value.items():
+                if isinstance(rules, list) and isinstance(perms.get(kind, []), list):
+                    current = perms.setdefault(kind, [])
+                    current.extend(r for r in rules if r not in current)
+                else:
+                    perms.setdefault(kind, rules)
+        elif key == "hooks" and isinstance(value, dict):
+            hooks = result.setdefault("hooks", {})
+            for event, entries in value.items():
+                current = hooks.setdefault(event, [])
+                for entry in entries:
+                    present = [
+                        item
+                        for e in current
+                        if isinstance(e, dict) and e.get("matcher") == entry.get("matcher")
+                        for item in (e.get("hooks") or [])
+                    ]
+                    missing = [item for item in entry["hooks"] if item not in present]
+                    if missing:
+                        new_entry = json.loads(json.dumps(entry))
+                        new_entry["hooks"] = missing
+                        current.append(new_entry)
+        elif key not in result:
+            result[key] = json.loads(json.dumps(value))
     return result
 
 
@@ -240,6 +351,30 @@ def write_if_allowed(path: Path, content: str, force: bool, label: str):
     print(f"  產生：{label}")
 
 
+def read_settings(path: Path):
+    """讀取 settings JSON；回傳 (dict 或 None, 問題描述或 None)。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return None, str(exc)
+    if not isinstance(data, dict):
+        return None, "最上層不是 JSON object"
+    for key in ("permissions", "hooks"):
+        if key in data and not isinstance(data[key], dict):
+            return None, f"{key} 不是 JSON object"
+    return data, None
+
+
+def write_json(path: Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _permission_count(settings: dict) -> int:
+    perms = settings.get("permissions") or {}
+    return sum(len(v) for v in perms.values() if isinstance(v, list))
+
+
 def use_utf8_stdio():
     """Windows 上輸出被導向（pipe、檔案）時預設是 cp950，中文會變亂碼；統一改成 UTF-8。"""
     for stream in (sys.stdout, sys.stderr):
@@ -284,15 +419,28 @@ def install_optional_hooks(target: Path, selected, force: bool):
 
 def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     """把 core + stack 套用到 target_dir；回傳 exit code。"""
-    stack_dir = STACKS / stack
-    if not stack_dir.is_dir() or stack.startswith("_"):
+    # 只接受 available_stacks() 的名稱，避免 `--stack ../xxx` 跳出 stacks/
+    if stack not in available_stacks():
         print(f"找不到技術棧：{stack}。可用：{', '.join(available_stacks())}")
         return 1
+    stack_dir = STACKS / stack
 
     target = Path(target_dir).expanduser().resolve()
     if target.exists() and not target.is_dir():
         print(f"目標路徑不是資料夾：{target}", file=sys.stderr)
         return 1
+
+    # 寫入任何檔案前先確認既有 settings.json 可以合併，避免「hook 已複製、未註冊」的半套狀態
+    settings_path = target / ".claude" / "settings.json"
+    existing = None
+    if settings_path.exists():
+        existing, problem = read_settings(settings_path)
+        if problem:
+            print(
+                f"既有 .claude/settings.json 無法解析（{problem}），未做任何修改；請修正或手動合併",
+                file=sys.stderr,
+            )
+            return 1
     target.mkdir(parents=True, exist_ok=True)
     print(f"套用 core + {stack} → {target}")
 
@@ -313,7 +461,10 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     base = (CORE / "CLAUDE.base.md").read_text(encoding="utf-8")
     stack_md_path = stack_dir / "CLAUDE.stack.md"
     stack_md = stack_md_path.read_text(encoding="utf-8") if stack_md_path.exists() else ""
+    claude_md_existed = (target / "CLAUDE.md").exists()
     write_if_allowed(target / "CLAUDE.md", merge_claude_md(base, stack_md), force, "CLAUDE.md")
+    if claude_md_existed and not force:
+        print("    既有 CLAUDE.md 未修改，新增的段落請參考 README「升級既有專案」")
 
     # 2b. REVIEW.md：注入 stack 的 review-scope
     review_md = inject_review_scope(
@@ -328,13 +479,21 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         settings = merge_settings(
             settings, json.loads(stack_settings_path.read_text(encoding="utf-8"))
         )
-    settings_text = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
-    write_if_allowed(
-        target / ".claude" / "settings.json",
-        settings_text,
-        force,
-        ".claude/settings.json",
-    )
+    managed = hook_scripts(settings)
+    if existing is None:
+        final_settings = settings
+        write_json(settings_path, settings)
+        print("  產生：.claude/settings.json")
+    else:
+        final_settings = merge_into_existing(existing, settings, managed)
+        if final_settings == existing:
+            print("  已是最新：.claude/settings.json")
+        else:
+            write_json(settings_path, final_settings)
+            rules = _permission_count(final_settings) - _permission_count(existing)
+            before = list(_hook_items(existing))
+            added = sum(1 for h in _hook_items(final_settings) if h not in before)
+            print(f"  合併：.claude/settings.json（新增 {rules} 條權限、{added} 個 hook）")
 
     # 3b. 選用 hooks（--with-notify、--with-session-start）
     if optional:
@@ -364,6 +523,16 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             print(
                 "  警告：.gitignore 沒有 .claude/settings.local.json，請手動加入", file=sys.stderr
             )
+
+    # 6. 安全網：模板會註冊、而且已複製到 .claude/hooks/ 的腳本，都要在最終設定中被引用
+    local_path = target / ".claude" / "settings.local.json"
+    local_settings = read_settings(local_path)[0] if local_path.exists() else None
+    registered = hook_scripts(final_settings) | hook_scripts(local_settings or {})
+    copied_hooks = {p.name for p in hooks_dir.glob("*.py")} if hooks_dir.is_dir() else set()
+    missing = sorted((copied_hooks & managed) - registered)
+    if missing:
+        print(f"警告：以下 hook 已複製但未註冊：{', '.join(missing)}", file=sys.stderr)
+        return 1
 
     print("\n完成。接下來：")
     print(
