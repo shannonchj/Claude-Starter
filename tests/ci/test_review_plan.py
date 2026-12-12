@@ -409,3 +409,66 @@ def test_main_treats_missing_review_md_as_default_scope(tmp_path: Path) -> None:
     plan = json.loads(out.read_text(encoding="utf-8"))
     assert plan["to_review"] == ["app/a.py"]
     assert plan["shards"][0]["files"][0]["tier"] == 2
+
+
+# ---- --gate-state（非 review 事件時重現上一輪結論）----
+
+HEAD = "a" * 40
+
+
+def state_comment(state: str) -> str:
+    return f"<!-- claude-review-summary -->\n<!-- claude-review-state: {state} -->\n"
+
+
+@pytest.mark.parametrize(
+    "summary, expected",
+    [
+        (state_comment(json.dumps({"reviewed_sha": HEAD, "pending": []})), "pass"),
+        (state_comment(json.dumps({"reviewed_sha": "b" * 40, "pending": []})), "fail"),
+        (state_comment(json.dumps({"reviewed_sha": HEAD, "pending": ["app/a.py"]})), "fail"),
+        ("", "fail"),
+        ("<!-- claude-review-summary -->\nno state marker\n", "fail"),
+        (state_comment('{"reviewed_sha": "' + HEAD + '", "pending": [}'), "fail"),
+        (state_comment('{"reviewed_sha": "' + HEAD + '", "pending": "app/a.py"}'), "fail"),
+    ],
+    ids=["same-sha", "other-sha", "pending", "no-comment", "no-state", "broken-json", "bad-shape"],
+)
+def test_gate_state(tmp_path: Path, capsys, summary: str, expected: str) -> None:
+    prev = tmp_path / "prev-summary.md"
+    prev.write_text(summary, encoding="utf-8")
+    out = tmp_path / "plan.json"
+    argv = ["--gate-state", "--prev-summary", str(prev), "--head-sha", HEAD]
+    assert rp.main(argv) == 0
+    assert capsys.readouterr().out.strip() == expected
+    assert not out.exists()
+
+
+def test_gate_state_without_prev_summary_file_fails(tmp_path: Path, capsys) -> None:
+    argv = ["--gate-state", "--prev-summary", str(tmp_path / "missing.md"), "--head-sha", HEAD]
+    assert rp.main(argv) == 0
+    assert capsys.readouterr().out.strip() == "fail"
+
+
+def test_gate_state_requires_head_sha() -> None:
+    with pytest.raises(SystemExit) as exc:
+        rp.main(["--gate-state"])
+    assert exc.value.code == 2
+
+
+def test_parse_state_broken_json_means_no_state() -> None:
+    assert rp.parse_state(state_comment('{"reviewed_sha": ')) == (None, [])
+
+
+@pytest.mark.parametrize("drop", ["--review-md", "--numstat", "--out"])
+def test_main_requires_plan_arguments(tmp_path: Path, drop: str) -> None:
+    raw = tmp_path / "pr.numstat"
+    raw.write_text("", encoding="utf-8")
+    args = {
+        "--review-md": str(tmp_path / "REVIEW.md"),
+        "--numstat": str(raw),
+        "--out": str(tmp_path / "plan.json"),
+    }
+    del args[drop]
+    with pytest.raises(SystemExit) as exc:
+        rp.main([part for pair in args.items() for part in pair])
+    assert exc.value.code == 2

@@ -34,10 +34,9 @@ env:
 
 jobs:
   plan:
-    if: >-
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'labeled' || github.event.label.name == 'claude-review')
+    # Never skip for labels or forks: a skipped job counts as a passing required check.
+    # Only drafts are skipped (they cannot be merged; ready_for_review triggers a new run).
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -48,6 +47,7 @@ jobs:
       run: ${{ steps.rounds.outputs.run }}
       round: ${{ steps.rounds.outputs.round }}
       mode: ${{ steps.rounds.outputs.mode }}
+      gate: ${{ steps.gate.outputs.gate }}
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
     env:
@@ -64,6 +64,8 @@ jobs:
         id: rounds
         env:
           EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
             --jq "[.[] | select((.user.login == \"github-actions[bot]\" or .user.login == \"claude[bot]\")
@@ -72,7 +74,14 @@ jobs:
           done_rounds=$(jq 'length' "${RUNNER_TEMP}/summaries.json")
           jq -r 'last | .body // ""' "${RUNNER_TEMP}/summaries.json" > "${RUNNER_TEMP}/prev-summary.md"
           round=$((done_rounds + 1))
-          if [ "$EVENT_ACTION" = "labeled" ]; then
+          # fork: no secrets, no review. noop: another label; summary replays the last round.
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            mode=fork
+            run=false
+          elif [ "$EVENT_ACTION" = "labeled" ] && [ "$EVENT_LABEL" != "$MANUAL_LABEL" ]; then
+            mode=noop
+            run=false
+          elif [ "$EVENT_ACTION" = "labeled" ]; then
             mode=manual
             run=true
           elif [ "$done_rounds" -lt "$MAX_AUTO_ROUNDS" ]; then
@@ -88,12 +97,15 @@ jobs:
             echo "run=${run}"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v6
+      - if: steps.rounds.outputs.mode != 'fork'
+        uses: actions/checkout@v6
         with:
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
 
+      # Rules and scripts both come from the base branch: a PR cannot change its own gate.
       - name: Checkout base branch review rules
+        if: steps.rounds.outputs.mode != 'fork'
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.base.ref }}
@@ -101,18 +113,38 @@ jobs:
           fetch-depth: 1
           sparse-checkout: |
             REVIEW.md
+            ${{ env.REVIEW_SCRIPTS }}
           sparse-checkout-cone-mode: false
 
-      - uses: actions/setup-python@v6
+      - name: Check review scripts on base
+        if: steps.rounds.outputs.mode != 'fork'
+        run: |
+          [ -f "base/${REVIEW_SCRIPTS}/review_plan.py" ] || {
+            echo "::error::base 分支尚無 review 腳本（${REVIEW_SCRIPTS}），導入 PR 請由管理者合併"
+            exit 1
+          }
+
+      - if: steps.rounds.outputs.mode != 'fork'
+        uses: actions/setup-python@v6
         with:
           python-version: "3.10"
 
+      - name: Gate state for non-review events
+        id: gate
+        if: steps.rounds.outputs.mode == 'noop'
+        run: |
+          gate=$(python "base/${REVIEW_SCRIPTS}/review_plan.py" --gate-state \
+            --prev-summary "${RUNNER_TEMP}/prev-summary.md" \
+            --head-sha "$HEAD_SHA")
+          echo "gate=${gate}" >> "$GITHUB_OUTPUT"
+
       - name: Plan review scope and shards
         id: plan
+        if: steps.rounds.outputs.mode == 'auto' || steps.rounds.outputs.mode == 'manual'
         run: |
           mkdir -p "$CONTEXT_DIR"
           git diff --numstat -z --no-renames "${BASE_SHA}...${HEAD_SHA}" > "${RUNNER_TEMP}/pr.numstat"
-          python "${REVIEW_SCRIPTS}/review_plan.py" \
+          python "base/${REVIEW_SCRIPTS}/review_plan.py" \
             --review-md base/REVIEW.md \
             --numstat "${RUNNER_TEMP}/pr.numstat" \
             --prev-summary "${RUNNER_TEMP}/prev-summary.md" \
@@ -126,7 +158,8 @@ jobs:
             echo "shards=$(jq -c '.shards' "${CONTEXT_DIR}/plan.json")"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - if: steps.rounds.outputs.mode == 'auto' || steps.rounds.outputs.mode == 'manual'
+        uses: actions/upload-artifact@v4
         with:
           name: review-context
           path: ${{ env.CONTEXT_DIR }}
@@ -295,7 +328,8 @@ jobs:
 
   summary:
     needs: [plan, review]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    # Runs whenever plan ran: a failed plan must fail this required check, not skip it.
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -307,8 +341,34 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Fail when planning did not finish
+        if: needs.plan.result != 'success'
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+        run: |
+          echo "::error::plan job 結果為 ${PLAN_RESULT}，review 沒有完成；請查看 plan job 的 log。"
+          exit 1
+
+      - name: Fail for fork pull requests
+        if: needs.plan.outputs.mode == 'fork'
+        run: |
+          echo "::error::fork PR 不會自動 review（無法取得 secrets）。維護者確認後請改由 repo 內分支重開 PR，或由管理者合併"
+          exit 1
+
+      - name: Replay the last review result for other labels
+        if: needs.plan.outputs.mode == 'noop'
+        env:
+          GATE: ${{ needs.plan.outputs.gate }}
+        run: |
+          if [ "$GATE" = "pass" ]; then
+            echo "最新 commit 已完成 review"
+            exit 0
+          fi
+          echo "::error::最新 commit 尚未完成 review 或仍有未審檔案；請等待進行中的 review，或移除後重新加上 label ${MANUAL_LABEL}"
+          exit 1
+
       - name: Block when the round limit leaves files unreviewed
-        if: needs.plan.outputs.run != 'true'
+        if: needs.plan.outputs.run != 'true' && needs.plan.outputs.mode == 'auto'
         env:
           COUNT: ${{ needs.plan.outputs.count }}
         run: |
@@ -321,7 +381,8 @@ jobs:
       - if: needs.plan.outputs.run == 'true'
         uses: actions/checkout@v6
         with:
-          ref: ${{ env.HEAD_SHA }}
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: base
           sparse-checkout: ${{ env.REVIEW_SCRIPTS }}
 
       - if: needs.plan.outputs.run == 'true'
@@ -353,7 +414,7 @@ jobs:
             [ -d "$d" ] && mv "$d" "${results}/${d##*/review-shard-}"
           done
           gate=0
-          python "${REVIEW_SCRIPTS}/review_summary.py" \
+          python "base/${REVIEW_SCRIPTS}/review_summary.py" \
             --plan "${RUNNER_TEMP}/context/plan.json" \
             --results-dir "$results" \
             --round "$ROUND" \

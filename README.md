@@ -170,7 +170,9 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
   - 安裝 Claude GitHub App 並在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`：執行 `/install-github-app`（不要選它提議的 review workflow），或手動安裝 https://github.com/apps/claude 再用 `claude setup-token` 產生 token；只設 secret 沒裝 App 會出現 401
   - `REVIEW.md` 要合併進 main 後才生效（規則讀 base 分支）
   - 每個 PR 自動跑最多 3 輪；要再跑一輪時移除後重新加上 `claude-review` label
-  - 要擋合併：在 branch protection 把 `summary` 設為 required check（有檔案沒審完時會失敗）
+  - 要擋合併：在 branch protection 把 `summary` 設為 required check（有檔案沒審完、fork PR、加了其他 label 但最新 commit 尚未審完時會失敗）
+  - 防止有寫入權限者修改 workflow 或審查腳本繞過閘門：設定 `.github/CODEOWNERS`（例如 `/.github/ @<維護者>`）並開啟「Require review from Code Owners」
+  - 審查腳本從 base 分支執行：導入 workflow 與 `.github/scripts/` 的第一個 PR 需由管理者合併
   - 改了 workflow 的 PR 本身不會被 review，改 workflow 要單獨開 PR
 - [ ] 視需要在 `.mcp.json` 加入 MCP 伺服器（GitHub、PostgreSQL…）
 - [ ] 第一次使用時執行 `/hooks` 確認 hooks 已載入

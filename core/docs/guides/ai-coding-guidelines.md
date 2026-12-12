@@ -62,16 +62,23 @@
 
 啟用步驟（每個 repo 做一次）：
 1. 安裝 Claude GitHub App（https://github.com/apps/claude）到這個 repo，並在 repo secrets 設定 `CLAUDE_CODE_OAUTH_TOKEN`。在 Claude Code 執行 `/install-github-app` 可一次完成；它會提議新增 workflow，本專案已有 `claude-code-review.yml`，不要選 review workflow，或不要合併它開的 workflow PR。若出現 `GitHub CLI is missing required permissions: workflow`，先執行 `gh auth refresh -h github.com -s workflow` 再重試，或改用手動設定。手動設定時，App 從上面網址安裝，token 用 `claude setup-token` 產生。只設 secret、沒裝 App 時，`review` 會出現 `401 ... Claude Code is not installed on this repository`。
-2. 把 workflow、`.github/scripts/` 與調整好的 `REVIEW.md` 合併進 main。
+2. 把 workflow、`.github/scripts/` 與調整好的 `REVIEW.md` 合併進 main。審查腳本與規則都從 base 分支讀取，所以導入它們的第一個 PR 的 `summary` 一定失敗（「base 分支尚無 review 腳本」），需由管理者合併。
 3. （選用）在 branch protection 把 `summary` 設為 required check。
 4. 開一個新 PR 確認 summary 有出現。
 
-`.github/workflows/claude-code-review.yml` 在同 repo、非 draft 的 PR 上執行 Claude review，用 `CLAUDE_CODE_OAUTH_TOKEN`（需在 repo secrets 設定），規則讀 base 分支的 `REVIEW.md` 與 `CLAUDE.md`，所以 `REVIEW.md` 要合併進 main 後才生效。每個 PR 最多自動跑 3 輪，之後由人判斷；要再跑一輪時，在 PR 加上 label `claude-review`（再跑要先移除再加回）。
+`.github/workflows/claude-code-review.yml` 在同 repo、非 draft 的 PR 上執行 Claude review，用 `CLAUDE_CODE_OAUTH_TOKEN`（需在 repo secrets 設定），規則讀 base 分支的 `REVIEW.md` 與 `CLAUDE.md`，`review_plan.py`、`review_summary.py` 也從 base 分支執行，所以修改它們要合併進 main 後才生效；PR 改壞腳本不會影響自己的閘門。每個 PR 最多自動跑 3 輪，之後由人判斷；要再跑一輪時，在 PR 加上 label `claude-review`（再跑要先移除再加回）。
 
 流程分三個 job：
 - `plan`：`.github/scripts/review_plan.py` 依 base `REVIEW.md` 的 `review-scope` 決定要審的檔案並切成分片。第 2 輪起只審上一輪之後改過的檔案，加上先前未審的檔案（進度記在 summary 的 `claude-review-state` 標記）。上一輪審過、之後又改的檔案，只給上一輪之後的 diff；先前未審、或上一輪之後才加入 PR 的檔案，給對 base 的完整 diff。上一輪的 commit 不在目前歷史裡（force-push、rebase）時，整輪改回完整審查。改動少於 200 行的分片會併入相鄰分片（每片有固定開銷），合併後檔案數可超出上限 2 個；含第 1、2 層檔案的分片照深審處理。由 push 觸發時先等 3 分鐘（`PUSH_DEBOUNCE_SECONDS`），期間再 push 會取消這一輪，避免連續 push 重複花用量。
 - `review`：每個分片一個 matrix job，Claude 只讀、不留言，以 structured output 回報審完、部分審完的檔案與發現。只有第 3、4 層檔案的分片用 Sonnet，其餘用 action 預設模型。各分片從 `plan.json` 的 `pr_files`（PR 對 base 改到的全部檔案，增量輪也是全部）看整個 PR，用 `git diff` 讀其他分片的改動、用 Grep 查改動或刪除的 symbol 還有誰在用；文件同步也依此判斷。發現只留在自己分片檔案的行上。
 - `summary`：`.github/scripts/review_summary.py` 彙整結果、套用 Nit 上限、留 inline comment 與 summary（含各分片的 turn 數，輸入、輸出、cache 讀寫 token 數；用 API key 時另列花費）。只要有檔案沒審完，這個 check 就失敗；達到自動輪數上限但還有待審檔案時也會失敗。要擋合併，需在 branch protection 把 `summary` 設為 required check。
+
+`summary` 只有 draft PR 時才不執行，其他事件都會給出明確的通過或失敗。被 skip 的 job 在 GitHub 上會被當成通過，即使它是 required check：
+- 加上 `claude-review` 以外的 label：不 review，`summary` 依最後一則 summary 留言的 `claude-review-state` 重現上一輪結論。審的是目前的 HEAD、而且沒有未審檔案時通過；沒有留言、留言不是審目前的 HEAD，或還有未審檔案時失敗。與進行中的 review 同時執行時可能讀到舊留言而失敗，等那一輪完成即可
+- fork PR：無法取得 secrets，不會自動 review，`summary` 一律失敗。維護者確認內容後，改由 repo 內的分支重開 PR，或由管理者合併
+- `plan` job 失敗（例如 `REVIEW.md` 沒有規則匹配某個檔案、base 分支尚無腳本）：`summary` 失敗，訊息指向 `plan` 的 log
+
+安全提醒：`pull_request` 事件執行的是 PR 版本的 workflow，有寫入權限的人可以在 PR 中修改 workflow 讓閘門通過；把腳本放在 base 分支執行，防的是無意間改壞，不是惡意修改。需要防範時，設定 `.github/CODEOWNERS`（例如 `/.github/ @<維護者>`），並在 branch protection 開啟「Require review from Code Owners」。
 
 所有分片都沒有回傳結果時是「失敗輪」：summary 改用 `claude-review-failed` 標記，**不計入輪次**，也不更新進度，重新觸發後仍是同一輪；check 失敗。部分分片失敗時，summary 寫「已審的 X 個檔案中沒有發現問題；Y 個檔案未審」，只有全部審完才寫「本輪沒有發現問題」。
 

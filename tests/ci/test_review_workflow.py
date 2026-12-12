@@ -96,8 +96,9 @@ ROOT_REVIEW_MD = (REPO / "REVIEW.md").read_text(encoding="utf-8")
 
 def test_core_workflow_uses_scripts_dir_variable():
     assert "  REVIEW_SCRIPTS: .github/scripts\n" in WORKFLOW
-    assert 'python "${REVIEW_SCRIPTS}/review_plan.py"' in WORKFLOW
-    assert 'python "${REVIEW_SCRIPTS}/review_summary.py"' in WORKFLOW
+    assert 'python "base/${REVIEW_SCRIPTS}/review_plan.py"' in WORKFLOW
+    assert 'python "base/${REVIEW_SCRIPTS}/review_summary.py"' in WORKFLOW
+    assert 'python "${REVIEW_SCRIPTS}/' not in WORKFLOW
     assert "sparse-checkout: ${{ env.REVIEW_SCRIPTS }}" in WORKFLOW
     assert "python .github/scripts/" not in WORKFLOW
 
@@ -157,3 +158,92 @@ def test_root_review_md_is_not_the_template():
     assert "<例如" not in ROOT_REVIEW_MD
     for section in ("## What Important means here", "## Do not report", "## Always check"):
         assert section in ROOT_REVIEW_MD
+
+
+# ---- 必要檢查不可被繞過（review-gate-bypass）----
+
+
+def _job(name: str) -> str:
+    """取出 jobs 下某個 job 的文字區塊（到下一個兩格縮排的 job 為止）。"""
+    match = re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", WORKFLOW, re.MULTILINE | re.DOTALL)
+    assert match, name
+    return match.group(1)
+
+
+def _step(job: str, name: str) -> str:
+    """取出 job 中名為 name 的 step 文字（到下一個 step 為止）。"""
+    match = re.search(
+        rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - |\Z)", job, re.MULTILINE | re.DOTALL
+    )
+    assert match, name
+    return match.group(1)
+
+
+def test_plan_not_skipped_for_labels_or_forks():
+    plan_if = re.search(r"^    if: (.*)$", _job("plan"), re.MULTILINE).group(1)
+    assert plan_if == "github.event.pull_request.draft == false"
+    assert "label.name" not in plan_if and "head.repo.full_name" not in plan_if
+
+
+def test_rounds_step_modes():
+    rounds = _job("plan")
+    for text in (
+        'if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then\n            mode=fork\n            run=false',
+        (
+            'elif [ "$EVENT_ACTION" = "labeled" ] && [ "$EVENT_LABEL" != "$MANUAL_LABEL" ]; then\n'
+            "            mode=noop\n            run=false"
+        ),
+        "EVENT_LABEL: ${{ github.event.label.name }}",
+        "HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}",
+        "gate: ${{ steps.gate.outputs.gate }}",
+    ):
+        assert text in rounds, text
+    # fork 在 manual 之前判斷：fork PR 加 claude-review label 也不會 review
+    assert rounds.index("mode=fork") < rounds.index("mode=manual")
+
+
+def test_noop_and_fork_modes_fail_closed():
+    plan = _job("plan")
+    gate = _step(plan, "Gate state for non-review events")
+    assert "if: steps.rounds.outputs.mode == 'noop'" in gate
+    assert "--gate-state" in gate and 'python "base/${REVIEW_SCRIPTS}/review_plan.py"' in gate
+    planning = _step(plan, "Plan review scope and shards")
+    assert (
+        "steps.rounds.outputs.mode == 'auto' || steps.rounds.outputs.mode == 'manual'" in planning
+    )
+
+    summary = _job("summary")
+    fork = _step(summary, "Fail for fork pull requests")
+    assert "if: needs.plan.outputs.mode == 'fork'" in fork and "exit 1" in fork
+    noop = _step(summary, "Replay the last review result for other labels")
+    assert "if: needs.plan.outputs.mode == 'noop'" in noop
+    assert '[ "$GATE" = "pass" ]' in noop and "exit 1" in noop
+    limit = _step(summary, "Block when the round limit leaves files unreviewed")
+    assert "needs.plan.outputs.run != 'true' && needs.plan.outputs.mode == 'auto'" in limit
+
+
+def test_failed_plan_fails_summary():
+    summary = _job("summary")
+    assert "    if: ${{ !cancelled() && needs.plan.result != 'skipped' }}" in summary
+    failed = _step(summary, "Fail when planning did not finish")
+    assert "if: needs.plan.result != 'success'" in failed and "exit 1" in failed
+    # 必須是第一個 step，後面的 step 不帶 always()，失敗後不會再執行
+    assert summary.index("Fail when planning did not finish") < summary.index("uses:")
+    assert "always()" not in summary
+
+
+def test_base_scripts_checked_before_use():
+    plan = _job("plan")
+    base = _step(plan, "Checkout base branch review rules")
+    assert "            REVIEW.md\n            ${{ env.REVIEW_SCRIPTS }}" in base
+    check = _step(plan, "Check review scripts on base")
+    assert '[ -f "base/${REVIEW_SCRIPTS}/review_plan.py" ]' in check and "exit 1" in check
+    assert plan.index("Check review scripts on base") < plan.index("Gate state for non-review")
+
+
+def test_summary_scripts_from_base():
+    summary = _job("summary")
+    checkout = summary.split("uses: actions/checkout@v6", 1)[1].split("\n      - ", 1)[0]
+    assert "ref: ${{ github.event.pull_request.base.ref }}" in checkout
+    assert "path: base" in checkout
+    assert "HEAD_SHA" not in checkout

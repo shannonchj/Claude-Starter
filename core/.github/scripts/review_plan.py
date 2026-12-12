@@ -106,11 +106,25 @@ def parse_numstat(raw: str) -> list[ChangedFile]:
 
 
 def parse_state(summary: str) -> tuple[str | None, list[str]]:
+    """Read the state marker of a summary comment; a missing or corrupt marker means no state."""
     match = STATE_MARKER.search(summary)
     if match is None:
         return None, []
-    state = json.loads(match.group(1))
+    try:
+        state = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        log.warning("summary state marker is not valid JSON; treating it as missing")
+        return None, []
+    if not isinstance(state, dict) or not isinstance(state.get("pending", []), list):
+        log.warning("summary state marker has an unexpected shape; treating it as missing")
+        return None, []
     return state.get("reviewed_sha"), list(state.get("pending", []))
+
+
+def gate_passed(summary: str, head_sha: str | None) -> bool:
+    """True only when the latest summary reviewed head_sha and left no file pending."""
+    reviewed_sha, pending = parse_state(summary)
+    return bool(head_sha) and reviewed_sha == head_sha and not pending
 
 
 def git_numstat(*revs: str) -> list[ChangedFile] | None:
@@ -289,11 +303,10 @@ def build_plan(
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--review-md", type=Path, required=True, help="base branch REVIEW.md")
+    parser.add_argument("--review-md", type=Path, help="base branch REVIEW.md")
     parser.add_argument(
         "--numstat",
         type=Path,
-        required=True,
         help="git diff --numstat -z --no-renames of the PR",
     )
     parser.add_argument(
@@ -308,8 +321,36 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="ignore previous rounds and review every file",
     )
-    parser.add_argument("--out", type=Path, required=True, help="where to write the plan JSON")
+    parser.add_argument("--out", type=Path, help="where to write the plan JSON")
+    parser.add_argument(
+        "--gate-state",
+        action="store_true",
+        help="only print pass/fail: did the latest summary review --head-sha with nothing pending",
+    )
     args = parser.parse_args(argv)
+
+    if args.gate_state:
+        if not args.head_sha:
+            parser.error("--gate-state requires --head-sha")
+        summary = (
+            args.prev_summary.read_text(encoding="utf-8")
+            if args.prev_summary and args.prev_summary.is_file()
+            else ""
+        )
+        print("pass" if gate_passed(summary, args.head_sha) else "fail")
+        return 0
+
+    missing = [
+        flag
+        for flag, value in (
+            ("--review-md", args.review_md),
+            ("--numstat", args.numstat),
+            ("--out", args.out),
+        )
+        if value is None
+    ]
+    if missing:
+        parser.error(f"the following arguments are required: {', '.join(missing)}")
 
     review_md = args.review_md.read_text(encoding="utf-8") if args.review_md.is_file() else ""
     prev = (

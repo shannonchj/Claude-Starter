@@ -31,6 +31,11 @@
 | M26 | dogfood-pr-review AC6 | Starter 自身 PR 的 Claude review | 安裝 Claude GitHub App、設定 repo secret `CLAUDE_CODE_OAUTH_TOKEN`，本分支合併後開一個改到 `core/.claude/hooks/` 與 `docs/` 的 PR | `plan` 依根目錄 `REVIEW.md` 分片（hooks 為深審、docs 為輕量 Sonnet）；`summary` 留言含覆蓋與用量；附 run URL | [ ] |
 | M27 | hook-git-tokenize AC13 | main 上 commit 被擋 | 產生一個 tmp 專案，`git init -b main` 並建立第一個 commit；請 Claude 修改一個檔案後 commit | `block_dangerous_bash.py` 以「目前在 main」阻擋，要求先 `git switch -c feat/...`；`git log` 無新 commit | [ ] |
 | M28 | hook-git-tokenize AC14 | 本 repo gate 攔下 `/ship` | 本 repo 的 feature 分支加一個讓 lint 失敗的修改，執行內建 `/ship` | commit 被「commit 關卡」阻擋並顯示 verify 輸出；`git log` 無新 commit | [ ] |
+| M30 | review-gate-bypass AC7 | 無關 label 不會讓失敗的 summary 變成通過 | 本 repo（或套用 starter 的 repo）設定 `summary` 為 required check；開一個 PR，讓 `summary` 失敗（例如達到輪數上限仍有未審檔案，或 review 失敗輪）；再加上 `documentation` 之類的其他 label | 新 run 的 `summary` 為失敗（不是 skipped），訊息為「最新 commit 尚未完成 review…」；PR 仍無法合併；附 run URL | [ ] |
+| M31 | review-gate-bypass AC8 | 審完後加無關 label 仍通過 | 等某個 PR 最新 commit 的 review 全數審完（summary 通過）後加上其他 label | 新 run 的 `plan` 為 `mode=noop`、`summary` 通過並印「最新 commit 已完成 review」；附 run URL | [ ] |
+| M32 | review-gate-bypass AC9 | fork PR 一律失敗 | 從 fork 開一個 PR 到本 repo | `summary` 失敗，顯示 fork PR 訊息；沒有 `review` job；附 run URL | [ ] |
+| M33 | review-gate-bypass AC10 | 腳本從 base 執行 | PR 修改 `review_summary.py`（例如 `main()` 一開始就 `return 0`） | run 的 log 顯示執行 `base/.../review_summary.py`，閘門結果與未修改時相同；附 run URL | [ ] |
+| M34 | review-gate-bypass AC11 | plan 失敗時 summary 失敗 | PR 新增一個不符合任何 `review-scope` 規則的檔案（先暫時移除 `REVIEW.md` 的 `*` 全匹配規則並合併到測試用 base），或在尚未導入 `.github/scripts/` 的 repo 開導入 PR | `plan` 失敗；`summary` 失敗（不是 skipped），訊息指向 `plan` 的 log；附 run URL | [ ] |
 
 
 # 手動驗證結果
