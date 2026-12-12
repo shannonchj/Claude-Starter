@@ -16,6 +16,7 @@
 ## 驗證
 - 唯一入口：`uv run python scripts/verify.py verify`（format-check、lint、validate-template、test，最後檢查 user/ 漂移）
 - 單項：`uv run python scripts/verify.py test`、`lint`、`format-check`、`validate-template`
+- commit 關卡：`.claude/hooks/pre_commit_gate.py` 在每次 `git commit`（包括內建 `/ship`）前檢查 staged 機密並跑完整 verify；被擋就修正後重試，不要繞過
 - 本機試產生：`uv run claude-starter --target <暫存資料夾>`（讀 repo 內的模板，不用重新安裝）
 
 ## Golden fixture
