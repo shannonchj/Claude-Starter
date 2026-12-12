@@ -50,16 +50,20 @@ fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所�
 
 以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）。
 
-git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_invocations()`）：
+git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_invocations()`）。
 
-- 切 token 前先移除續行（`\` + 換行）與 heredoc 本文（只認引號外的 `<<`），所以 heredoc 裡的 commit 訊息不會干擾判斷；`2>&1`、`>&2`、`&>` 等 redirect 先移除或改寫，不會把指令從 `&` 切開
+**設計原則：放行方向的判斷不依賴對其他程式行為的假設。**哪些程式會執行字串參數、哪些 git 選項會吃值、git 怎麼解析 alias、某個 `<<` 是不是 heredoc，只要假設錯了就是繞過。所以這些情況一律往多擋的方向處理；需要列舉時只列舉確定安全的項目，漏列只會多擋。
+
+- 切 token 前先移除續行（`\` + 換行），以及**確定是** heredoc 的本文。確定的條件是：`<<` 在引號外（含 `$'...'`）、不在註解裡、前面沒有雙引號、反引號、`((`、`$[`（巢狀結構不追蹤）、分隔字後面直接接換行或運算子，而且找得到結束行。只要有一項不確定就保留本文照常解析。`2>&1`、`>&2`、`&>` 等 redirect 先移除或改寫，避免 `&` 把指令切開
 - 以 `;`、`&&`、`||`、`|`、`&`、`(`、`)`、反引號、換行切成單一指令
 - 單一指令中**任何位置**檔名是 `git` 的 token（`/usr/bin/git`、`"git"` 也算）都當成 git 呼叫，所以 `sudo`、`timeout`、`xargs` 等前綴不必列舉
-- **參數字串列舉安全的一方**：只有 `echo`、`printf`、`grep`、`rg`、`cat`、`gh`、`git` 等指令（`DATA_COMMANDS`）的參數確定不會被執行。其他指令（`sh -c`、`bash -O x -c`、`ssh`、`su -c`、`python -c`、不認得的工具）的參數字串只要含 `git` 字樣就遞迴解析；含 `$(...)` 或反引號的字串一律遞迴解析；命令中出現 `sh`、`bash`、`eval`、`xargs`、`source` 時取消上述例外（例如 `echo "..." | bash`）。漏列的後果是多擋，不是漏擋
-- 依序略過 git 全域選項（`-c`、`-C`、`--git-dir`、`--work-tree`、`--namespace`、`--config-env` 會吃下一個值）找出子命令；`-c alias.x=...` 定義的 alias 會展開，`!` 開頭的 shell alias 遞迴解析
-- **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`（或 `--config-env`），或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
+- **參數字串沒有例外清單**：任何指令的參數字串，只要去掉引號與反斜線後含 `git` 字樣，且含空白或分界字元，就遞迴解析，例如 `sh -c`、`ssh`、`git rebase -x`、`git submodule foreach`、`echo ... | fish`、`python -c`。唯一不解析的情況是字串裡沒有 `git`
+- 第一個非選項 token 是主要子命令；不推測哪些全域選項會吃值，之後任何位置的 `commit` / `push` 也各自檢查
+- **在命令中以 `-c alias.*` 定義 alias 時阻擋**：不模擬 git 的 alias 解析（例如內建指令不能被 alias 覆蓋），因為無法確定實際執行的子命令
+- **commit / push 帶有設定時只放行確定安全的項目**：`-c` / `--config-env` 只放行 `user.*`、`color.*`、`advice.*`、`i18n.*`、`commit.gpgsign`、`core.editor`、`core.pager`、`core.quotepath`；命令中任何位置的 `GIT_*=` 賦值只放行 `GIT_EDITOR`、`GIT_SEQUENCE_EDITOR`、`GIT_PAGER`、`GIT_TERMINAL_PROMPT`、`GIT_AUTHOR_*`、`GIT_COMMITTER_*`。其他設定（例如 `core.hooksPath`、`include.path`、`GIT_CONFIG_*`、`GIT_DIR`）一律阻擋
+- **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`，或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
-- **無法解析**（引號未配對）且命令含 `git` 字樣時阻擋（fail-closed），請 Claude 改寫
+- **無法解析**（引號未配對、巢狀超過 5 層）且命令含 `git` 字樣（去掉引號與反斜線後）時阻擋（fail-closed），請 Claude 改寫
 
 ### 已知限制
 
@@ -73,9 +77,9 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR
 - `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（跳過 git hooks 的判斷仍涵蓋這些寫法）
 
-**git commit 判斷的範圍**：只判斷命令文字裡寫明的 git 呼叫，包括巢狀在 `sh -c`、`eval`、命令替換、`-c alias.*` 裡的字串。執行時才決定的內容不在範圍內：變數展開（`$GIT commit`、`git $FLAGS`）、從檔案或網路讀進來的命令、`.gitconfig` 的 alias 與 `core.hooksPath`、`GIT_CONFIG_*` 環境變數、script 檔內的命令。這些由 GitHub branch protection 與 CI 把關。
+**git commit 判斷的範圍**：只判斷命令文字裡寫明的內容，包括巢狀字串、命令替換、`-c` 設定與 `GIT_*=` 賦值。執行時才決定的內容不在範圍內：變數展開（`$GIT commit`、`git $FLAGS`）、跳脫序列組出的文字（`$'\x67it'`）、從檔案或網路讀進來的命令、`.gitconfig` 的 alias 與 `core.hooksPath`、session 中已存在的環境變數、script 檔內的命令。這些由 GitHub branch protection 與 CI 把關。
 
-為了不漏擋，以下寫法會被多擋：未加引號的 `echo git commit -n`；非 `DATA_COMMANDS` 指令的參數含 git 指令文字（例如 `python3 x.py "git commit -n"`，在 main 上 `npm test -- "git commit"` 也會被當成 commit）；引號內的 `&&`、`;`（當成指令分界）；`#` 後的內容（不視為註解，`git commit -m x # --no-verify` 會被擋）；`-c core.hooksPath=<自訂路徑>` 的 commit / push。
+為了不漏擋，以下寫法會被多擋：任何字串提到 git 指令，例如 `echo "git commit -n"`、`git commit -m "docs: git commit -n"`；在 main 上 `grep "git commit"` 也會被當成 commit，請改用 Grep 工具。commit 訊息提到這些文字時，改用 heredoc（`git commit -F - <<'EOF'` 或 `-m "$(cat <<'EOF' ...)"`），heredoc 本文不會被解析。另外：`git log --grep commit -n 3` 這類任何位置出現 `commit` 的寫法、不在安全清單上的 `-c` 設定與 `GIT_*` 賦值、引號內的 `&&` 與 `;`（當成分界）、`#` 後的內容（不視為註解），以及不確定是 heredoc 的本文，也都會被解析或阻擋。
 
 其他規則（regex）未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
 push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（見 `docs/security/permission-policy.md`「GitHub 端防護」）。

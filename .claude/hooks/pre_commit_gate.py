@@ -70,8 +70,8 @@ def is_commit(command):
     try:
         calls = parser.git_invocations(command)
     except parser.UnparsableCommand:
-        return re.search(r"\bgit\b", command, re.IGNORECASE) is not None
-    return any(c.subcommand == "commit" for c in calls)
+        return parser.GIT_WORD.search(parser.QUOTING.sub("", command)) is not None
+    return any(parser.may_commit(c) for c in calls)
 
 
 def git(cwd, *args):

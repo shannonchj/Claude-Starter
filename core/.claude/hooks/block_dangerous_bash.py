@@ -40,24 +40,41 @@ PROTECTED_BRANCHES = ("main", "master")
 # ---------------------------------------------------------------- git 指令解析
 
 SEPARATOR_CHARS = ";&|()\n`"
-# heredoc 開頭：<<WORD、<<-WORD、<<'WORD'、<<"WORD"；不含 here-string <<<
-HEREDOC = re.compile(r"""<<(?!<)(-?)[ \t]*(['"]?)([A-Za-z0-9_]+)\2""")
+# heredoc 開頭：<<WORD、<<-WORD、<<'WORD'、<<"WORD"；分隔字後面只能接空白再接換行、結尾或 ; & | < >。
+# 其他寫法（<<E"O"F、<<\EOF、算術的 1<<X)）不當成 heredoc：不移除本文只會多擋
+HEREDOC = re.compile(
+    r"""<<(-?)[ \t]*(?:'([A-Za-z0-9_]+)'|"([A-Za-z0-9_]+)"|([A-Za-z0-9_]+))(?=[ \t]*(?:\n|$|[;&|<>]))"""
+)
+# 出現這些之後不再認 heredoc：雙引號、反引號可能包住 $( ) 形成巢狀引號，(( 與 $[ 是算術
+NESTING = ('"', "`", "((", "$[")
 # 指向 fd 的 redirect（2>&1、>&2、>&-、0<&3）沒有作用對象，直接移除；&> / &>> 改成 > / >>。
 # 否則其中的 & 會被當成指令分界，把後面的參數切到另一個指令
 FD_REDIRECT = re.compile(r"\d*[<>]&(?:\d+-?|-)")
 BOTH_REDIRECT = re.compile(r"&(>>?)")
-# 參數字串的處理方式是「列舉安全的一方」：只有這些指令的參數確定不會被當成命令執行，
-# 其他指令（sh -c、ssh、su -c、python -c、不認得的工具……）的參數字串含 git 就遞迴解析。
-# 漏列的後果是多擋，不是漏擋
-DATA_COMMANDS = {"echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "head", "tail"}
-DATA_COMMANDS |= {"less", "wc", "jq", "gh", "git"}
-# 出現這些時，管線或參數可能被當成命令執行，DATA_COMMANDS 的例外取消
-# 不含 `.`：它常是路徑參數，而 `. script` 執行的是檔案，不是字串
-INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh", "eval", "xargs", "source"}
+# 原則：放行方向的判斷不依賴「某個程式會不會執行字串」的模型（模型錯就是繞過）。
+# 任何指令的參數字串，只要去掉引號與反斜線後含 git 字樣、且可能構成命令，就遞迴解析；
+# 唯一的放行條件是字串裡沒有 git（變數組出來的屬於範圍外，見 README）
 GIT_WORD = re.compile(r"\bgit\b", re.IGNORECASE)
-SUBSTITUTION = re.compile(r"\$\(|`")
-COMMAND_CHARS = re.compile(r"[\s;&|()]")
+QUOTING = re.compile(r"""[\\'"]""")
+COMMAND_CHARS = re.compile(r"[\s;&|()`]")
 MAX_DEPTH = 5
+# commit / push 帶有 -c 設定或 GIT_* 環境變數時，只放行確定與 hooks 無關的項目（列舉安全的一方）
+SAFE_CONFIG_PREFIXES = ("user.", "color.", "advice.", "i18n.")
+SAFE_CONFIG_KEYS = {"commit.gpgsign", "core.editor", "core.pager", "core.quotepath"}
+SAFE_GIT_ENV = {
+    "GIT_EDITOR",
+    "GIT_SEQUENCE_EDITOR",
+    "GIT_PAGER",
+    "GIT_TERMINAL_PROMPT",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_AUTHOR_DATE",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "GIT_COMMITTER_DATE",
+}
+GIT_ENV_ASSIGNMENT = re.compile(r"^(GIT_[A-Za-z0-9_]*)=")
+HOOK_SUBCOMMANDS = ("commit", "push")
 # git 全域選項中會吃下一個 token 當值的；切換 repo 的另外標記
 GIT_VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 GIT_REPO_OPTS = {"-C", "--git-dir", "--work-tree"}
@@ -91,49 +108,77 @@ class GitCall(NamedTuple):
     subcommand: str | None
     args: list[str]
     switches_repo: bool
-    config: tuple = ()  # -c / --config-env 的 key=value
+    config: tuple = ()  # -c / --config-env 的 key=value，以及 env:GIT_*=value
 
 
 def strip_heredocs(text):
-    """移除 heredoc 本文。逐字元追蹤引號，只有引號外的 << 才算 heredoc。"""
-    out, pending, quote = [], [], None
+    """移除 heredoc 本文。只在確定是 heredoc 時移除；不確定就保留（多擋），不會藏住後面的指令。
+
+    確定的條件：<< 在引號外（含 $'...'）、不在註解裡、前面沒有 NESTING 中的巢狀結構、
+    分隔字符合 HEREDOC，而且每個 heredoc 都找得到結束行。
+    """
+    out, pending = [], []
+    quote = None  # "'"、'"'、"$'"
+    comment = nested = False
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
-        if quote == "'":
-            quote = None if ch == "'" else quote
+        if ch == "\n" and quote is None:
             out.append(ch)
             i += 1
-        elif ch == "\\" and i + 1 < n:
+            comment = False
+            if pending:
+                body_start = i
+                for word, dash in pending:
+                    found = False
+                    while i < n:
+                        j = text.find("\n", i)
+                        line, i = (text[i:], n) if j < 0 else (text[i:j], j + 1)
+                        if (line.lstrip("\t") if dash else line) == word:
+                            found = True
+                            break
+                    if not found:  # 沒有結束行：不確定，保留其餘全文
+                        out.append(text[body_start:])
+                        return "".join(out)
+                pending = []
+            continue
+        if comment:
+            out.append(ch)
+            i += 1
+            continue
+        if quote in ("$'", '"') and ch == "\\" and i + 1 < n:
             out.append(text[i : i + 2])
             i += 2
-        elif quote == '"':
-            quote = None if ch == '"' else quote
+            continue
+        if quote is not None:
+            if (quote == '"' and ch == '"') or (quote in ("'", "$'") and ch == "'"):
+                quote = None
             out.append(ch)
             i += 1
-        elif ch in "'\"":
-            quote = ch
-            out.append(ch)
-            i += 1
-        elif ch == "\n" and pending:
-            out.append(ch)
-            i += 1
-            for word, dash in pending:  # 依序跳過每個 heredoc 的本文
-                while i < n:
-                    j = text.find("\n", i)
-                    line, i = (text[i:], n) if j < 0 else (text[i:j], j + 1)
-                    if (line.lstrip("\t") if dash else line) == word:
-                        break
-            pending = []
-        else:
-            m = HEREDOC.match(text, i) if ch == "<" and text[i - 1 : i] != "<" else None
+            continue
+        # 以下在引號外
+        if ch == "\\" and i + 1 < n:
+            out.append(text[i : i + 2])
+            i += 2
+            continue
+        if text.startswith(NESTING, i):
+            nested = True
+        if ch == "#" and (i == 0 or text[i - 1] in " \t;&|()<>"):
+            comment = True
+        elif ch == "'":
+            quote = "$'" if text[i - 1 : i] == "$" else "'"
+        elif ch == '"':
+            quote = '"'
+        elif ch == "<" and not nested and text[i - 1 : i] != "<":
+            m = HEREDOC.match(text, i)
             if m:
-                pending.append((m.group(3), m.group(1) == "-"))
+                word = m.group(2) or m.group(3) or m.group(4)
+                pending.append((word, m.group(1) == "-"))
                 out.append(m.group(0))
                 i = m.end()
-            else:
-                out.append(ch)
-                i += 1
+                continue
+        out.append(ch)
+        i += 1
     return "".join(out)
 
 
@@ -167,9 +212,13 @@ def basename(token):
     return name.removesuffix(".exe")
 
 
-def parse_git(argv):
-    """argv[0] 是 git；解析全域選項，回傳 GitCall。-c 定義的非 shell alias 會展開。"""
-    i, switches_repo, config = 1, False, []
+def parse_git(argv, env=()):
+    """argv[0] 是 git；回傳 GitCall 串列。
+
+    第一個非選項 token 是主要子命令。不推測哪些全域選項會吃值（例如新版的 --attr-source）：
+    之後任何位置的 commit / push 也各自當成一個可能的呼叫（多擋）。
+    """
+    i, switches_repo, config = 1, False, list(env)
     while i < len(argv) and argv[i].startswith("-"):
         opt = argv[i]
         name = opt.split("=", 1)[0]
@@ -180,65 +229,67 @@ def parse_git(argv):
         elif name == "--config-env" and "=" in opt:
             config.append(opt.split("=", 1)[1])
         i += 2 if opt in GIT_VALUE_OPTS else 1
+    config = tuple(config)
     if i >= len(argv):
-        return GitCall(None, [], switches_repo, tuple(config))
-    subcommand, args = argv[i], argv[i + 1 :]
-    alias = config_aliases(config).get(subcommand.lower())
-    if alias is not None and not alias.startswith("!"):
-        try:
-            expanded = shlex.split(alias)
-        except ValueError as exc:
-            raise UnparsableCommand(str(exc)) from exc
-        if expanded:
-            subcommand, args = expanded[0], expanded[1:] + args
-    return GitCall(subcommand, args, switches_repo, tuple(config))
+        return [GitCall(None, [], switches_repo, config)]
+    calls = [GitCall(argv[i], argv[i + 1 :], switches_repo, config)]
+    for j in range(i + 1, len(argv)):
+        if argv[j] in HOOK_SUBCOMMANDS:
+            calls.append(GitCall(argv[j], argv[j + 1 :], switches_repo, config))
+    return calls
 
 
-def config_aliases(config):
-    """-c alias.<name>=<value> → {name: value}。"""
-    aliases = {}
-    for item in config:
-        key, sep, value = item.partition("=")
-        if sep and key.lower().startswith("alias."):
-            aliases[key[len("alias.") :].lower()] = value
-    return aliases
+def config_key(item):
+    return item.partition("=")[0].lower()
 
 
-def should_recurse(token, data_command):
-    """參數字串可能被當成命令執行時回傳 True（只看含 git 字樣的）。"""
-    if not GIT_WORD.search(token):
-        return False
-    if SUBSTITUTION.search(token):
-        return True  # $(...) 與反引號在雙引號內也會執行
-    return not data_command and COMMAND_CHARS.search(token) is not None
+def defines_alias(call):
+    """命令中以 -c / --config-env 定義 alias：無法確定實際執行的子命令，不模擬 git 的 alias 解析。"""
+    return any(config_key(c).startswith("alias.") for c in call.config)
 
 
-def git_invocations(command, depth=0):
+def may_commit(call):
+    return call.subcommand == "commit" or defines_alias(call)
+
+
+def is_safe_config(item):
+    key = config_key(item)
+    return key in SAFE_CONFIG_KEYS or key.startswith(SAFE_CONFIG_PREFIXES)
+
+
+def unverifiable_config(call):
+    """commit / push 帶有無法確認與 hooks 無關的 -c 設定或 GIT_* 環境變數時回傳 True。"""
+    return call.subcommand in HOOK_SUBCOMMANDS and not all(is_safe_config(c) for c in call.config)
+
+
+def should_recurse(token):
+    """參數字串去掉引號與反斜線後含 git 字樣、且含空白或 shell 分界字元時，當成可能被執行的命令。"""
+    return GIT_WORD.search(QUOTING.sub("", token)) is not None and bool(COMMAND_CHARS.search(token))
+
+
+def git_invocations(command, depth=0, env=()):
     """回傳命令中每個 git 呼叫。引號未配對或巢狀過深時丟出 UnparsableCommand。
 
     - 單一指令中任何位置 basename 是 git 的 token 都當成 git 呼叫的起點，前綴不必列舉
-      （未加引號的 `echo git commit -n` 也算，只會多擋）
-    - 參數字串含 git 時，除非指令在 DATA_COMMANDS 且命令中沒有 interpreter，否則遞迴解析；
-      含 $(...)、反引號的一律遞迴解析
-    - `-c alias.x='!...'` 的 shell alias 遞迴解析
+    - 任何指令的參數字串（should_recurse 為真者）一律遞迴解析，沒有例外清單
+    - 命令中任何位置的 GIT_*=... 賦值（不在 SAFE_GIT_ENV）都附加到這一層與巢狀的每個 git 呼叫
     """
     if depth > MAX_DEPTH:
         raise UnparsableCommand("巢狀字串過深")
     commands = split_commands(command)
-    has_interpreter = any(basename(t) in INTERPRETERS for argv in commands for t in argv)
+    env = tuple(env) + tuple(
+        "env:" + token
+        for argv in commands
+        for token in argv
+        if (m := GIT_ENV_ASSIGNMENT.match(token)) and m.group(1) not in SAFE_GIT_ENV
+    )
     calls = []
     for argv in commands:
-        data_command = basename(argv[0]) in DATA_COMMANDS and not has_interpreter
         for i, token in enumerate(argv):
             if basename(token) == "git":
-                call = parse_git(argv[i:])
-                calls.append(call)
-                for alias in config_aliases(call.config).values():
-                    if alias.startswith("!"):
-                        calls.extend(git_invocations(alias[1:], depth + 1))
-            # 包含第一個 token：`(` 等分界之後，被引號包住的字串也可能是新指令的開頭
-            if should_recurse(token, data_command):
-                calls.extend(git_invocations(token, depth + 1))
+                calls.extend(parse_git(argv[i:], env))
+            if should_recurse(token):
+                calls.extend(git_invocations(token, depth + 1, env))
     return calls
 
 
@@ -282,7 +333,7 @@ def push_skips_hooks(args):
 
 
 def overrides_hooks_path(call):
-    return any(c.partition("=")[0].lower() == "core.hookspath" for c in call.config)
+    return any(config_key(c) == "core.hookspath" for c in call.config)
 
 
 def skips_hooks(call):
@@ -322,7 +373,7 @@ def commit_on_protected_branch(calls, cwd):
     """在 main / master 上 commit 時回傳分支名稱。只看 hook 輸入的 cwd；沒有 cwd 時不檢查。"""
     if not isinstance(cwd, str) or not cwd:
         return None
-    if not any(c.subcommand == "commit" and not c.switches_repo for c in calls):
+    if not any(may_commit(c) and not c.switches_repo for c in calls):
         return None
     branch = current_branch(cwd)
     return branch if branch in PROTECTED_BRANCHES else None
@@ -371,20 +422,35 @@ def main():
     try:
         calls = git_invocations(command)
     except UnparsableCommand as exc:
-        if re.search(r"\bgit\b", command, re.IGNORECASE):
+        if GIT_WORD.search(QUOTING.sub("", command)):
             block(
                 f"無法解析指令（{exc}），無法確認 git 指令是否安全。"
                 "請確認引號成對，多行 commit 訊息改用 heredoc 或 `git commit -F <檔案>`",
                 command,
             )
         calls = []
+    if any(defines_alias(c) for c in calls):
+        block(
+            "不支援在命令中以 -c 定義 git alias（無法確認實際執行的子命令）；請直接寫出子命令",
+            command,
+        )
     if any(skips_hooks(c) for c in calls):
-        block("禁止 --no-verify / git commit -n 跳過 git hooks；請修正 hook 回報的問題", command)
+        block(
+            "禁止 --no-verify / git commit -n / -c core.hooksPath 跳過 git hooks；請修正 hook 回報的問題。"
+            "若只是 commit 訊息或字串提到這些文字，請改用 heredoc（git commit -F - <<'EOF'）",
+            command,
+        )
+    if any(unverifiable_config(c) for c in calls):
+        block(
+            "commit / push 帶有無法確認與 hooks 無關的 -c 設定或 GIT_* 環境變數"
+            "（可能改變 hooks 或 repo）；請拿掉後再執行",
+            command,
+        )
     branch = commit_on_protected_branch(calls, data.get("cwd"))
     if branch:
         block(
             f"目前在 {branch}，不可直接 commit。請先 `git switch -c feat/<主題>`"
-            "（或 fix/、chore/）再 commit",
+            "（或 fix/、chore/）再 commit。若只是搜尋或輸出含 git commit 的文字，請改用 Grep 工具",
             command,
         )
     sys.exit(0)

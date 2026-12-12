@@ -147,7 +147,6 @@ def test_quoted_heredoc_marker_does_not_hide_commands(command):
 @pytest.mark.parametrize(
     "command",
     [
-        'echo "git commit"',
         "ls /x/.git commit",
         "cat <<EOF\ngit commit\nEOF",
         "cat <<'EOF'\ngit commit\nEOF",
@@ -171,8 +170,9 @@ def test_commands_after_heredoc_are_seen():
     assert [c[0] for c in calls("cat <<EOF\nx\nEOF\ngit commit")] == ["commit"]
 
 
-def test_unclosed_heredoc_strips_to_end():
-    assert calls("cat <<EOF\ngit commit") == []
+def test_unclosed_heredoc_is_kept():
+    """沒有結束行時不確定是 heredoc：保留本文照常解析（多擋），不整段移除。"""
+    assert "commit" in [c[0] for c in calls("cat <<EOF\ngit commit")]
 
 
 def test_hash_is_not_a_comment():
@@ -265,8 +265,9 @@ def test_strings_that_may_run_are_parsed(command):
         "echo 'git commit' > notes.txt",
     ],
 )
-def test_data_command_strings_are_not_parsed(command):
-    assert "commit" not in [c[0] for c in calls(command)]
+def test_strings_mentioning_git_are_parsed_for_every_program(command):
+    """沒有「參數不會被執行」的例外清單：任何程式的字串提到 git 指令都解析（多擋）。"""
+    assert "commit" in [c[0] for c in calls(command)]
 
 
 def test_strings_without_git_are_not_parsed():
@@ -274,20 +275,26 @@ def test_strings_without_git_are_not_parsed():
 
 
 @pytest.mark.parametrize(
-    "command, sub, args",
+    "command",
     [
-        ("git -c alias.ci='commit -n' ci -m x", "commit", ["-n", "-m", "x"]),
-        ("git -c alias.CI=commit ci", "commit", []),
-        ("git -c alias.st=status ci", "ci", []),
+        "git -c alias.commit=log commit",
+        "git -c alias.ci='commit -n' ci",
+        "git -c ALIAS.ci=commit ci",
+        "git --config-env=alias.ci=X ci",
+        "git --config-env alias.ci=X ci",
+        "git -c alias.x='!true' status",
     ],
 )
-def test_config_alias_expands(command, sub, args):
+def test_alias_defined_in_command_is_detected(command):
+    """不模擬 git 的 alias 解析（內建指令不可被覆蓋、alias 鏈……），只偵測有沒有定義。"""
     call = hook.git_invocations(command)[0]
-    assert (call.subcommand, call.args) == (sub, args)
+    assert hook.defines_alias(call)
+    assert hook.may_commit(call)
 
 
-def test_shell_alias_is_parsed():
-    assert "commit" in [c[0] for c in calls("git -c alias.x='!git commit' x")]
+def test_alias_subcommand_is_not_rewritten():
+    call = hook.git_invocations("git -c alias.commit=log commit -n")[0]
+    assert (call.subcommand, call.args) == ("commit", ["-n"])
 
 
 @pytest.mark.parametrize(
@@ -303,3 +310,119 @@ def test_shell_alias_is_parsed():
 )
 def test_hooks_path_override(command, expected):
     assert any(hook.skips_hooks(c) for c in hook.git_invocations(command)) is expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git rebase -x 'git commit' main",
+        "git submodule foreach 'git commit'",
+        "git bisect run sh -c 'git commit'",
+        'echo "git commit" | fish',
+        ". <(echo 'git commit')",
+        "bash -c \"g'i't commit\"",
+        'bash -c "g\\"\\"it commit"',
+    ],
+)
+def test_strings_run_by_git_or_pipes_are_parsed(command):
+    assert "commit" in [c[0] for c in calls(command)]
+
+
+def test_plain_git_token_is_not_reparsed():
+    """不含空白或分界字元的 token 不遞迴（避免同一個 token 無限遞迴到 MAX_DEPTH）。"""
+    assert calls("ls git") == [(None, [], False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # 不確定是 heredoc 時保留本文：後面的指令不會被藏住
+        "echo $((1<<X))\ngit commit\nX",
+        "(( y = 1<<X ))\ngit commit\nX",
+        "echo $[1<<X]\ngit commit\nX",
+        "ls # <<X\ngit commit\nX",
+        'echo "$(echo "<<X")"\ngit commit\nX',
+        "echo `echo <<X`\ngit commit\nX",
+        'cat <<E"O"F\nx\nEOF\ngit commit\nE',
+        "cat <<\\EOF\nx\nEOF\ngit commit\nE",
+    ],
+)
+def test_uncertain_heredoc_does_not_hide_commands(command):
+    assert "commit" in [c[0] for c in calls(command)]
+
+
+def test_ansi_c_quote_hiding_heredoc_marker_fails_closed():
+    """$'\\'' 內的跳脫引號：<<X 在引號內，不當 heredoc；shlex 無法解析時丟出例外（hook 阻擋）。"""
+    with pytest.raises(hook.UnparsableCommand):
+        hook.git_invocations("echo $'\\' <<X'\ngit commit -n\nX")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -F - <<'EOF'\nmsg\nEOF",
+        "cat <<EOF > out.txt\ngit commit\nEOF",
+        "cat <<EOF | grep x\ngit commit\nEOF",
+        "python3 - <<'PY'\nprint(\"don't git commit\")\nPY",
+        "cat <<-EOF\n\tgit commit\n\tEOF",
+    ],
+)
+def test_certain_heredoc_body_is_removed(command):
+    expected = 1 if command.startswith("git ") else 0
+    assert [c[0] for c in calls(command)].count("commit") == expected
+
+
+def test_quote_inside_comment_fails_closed():
+    """註解裡的 << 不當 heredoc；shlex 不處理註解，`it's` 讓它無法解析（hook 阻擋）。"""
+    with pytest.raises(hook.UnparsableCommand):
+        hook.git_invocations("ls #it's <<X\ngit commit\nX")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git --attr-source HEAD commit -n",
+        "git --unknown-opt value commit -n",
+        "git log --grep commit -n 3",  # 多擋：任何位置的 commit 都檢查
+    ],
+)
+def test_commit_token_anywhere_is_checked(command):
+    assert any(hook.skips_hooks(c) for c in hook.git_invocations(command))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c include.path=/tmp/h commit -m x",
+        "git -c includeIf.onbranch:main.path=/tmp/h push origin x",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "git -c commit.template=x commit -m x",
+        "git --config-env=core.hooksPath=H commit",
+        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git commit -m x",
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit",
+        "GIT_CONFIG_GLOBAL=/tmp/g git push origin x",
+        "export GIT_DIR=/x; git commit -m x",
+        "GIT_WORK_TREE=/w git commit -m x",
+        "GIT_CONFIG_PARAMETERS=x bash -c 'git push origin y'",
+        "env GIT_CONFIG_NOSYSTEM=1 git commit -m x",
+    ],
+)
+def test_unverifiable_config_on_commit_or_push(command):
+    assert any(hook.unverifiable_config(c) for c in hook.git_invocations(command))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c user.name=x -c user.email=y commit -m x",
+        "git -c commit.gpgsign=false commit -m x",
+        "git -c color.ui=never -c core.pager=cat push origin x",
+        "git -c core.editor=vim -c core.quotepath=off commit",
+        "GIT_EDITOR=true GIT_AUTHOR_NAME=x GIT_COMMITTER_DATE=now git commit -m x",
+        "GIT_TERMINAL_PROMPT=0 git push origin x",
+        "git -c core.hooksPath=/dev/null fetch origin main",
+        "GIT_DIR=/x git status",
+    ],
+)
+def test_safe_config_is_allowed(command):
+    assert not any(hook.unverifiable_config(c) for c in hook.git_invocations(command))

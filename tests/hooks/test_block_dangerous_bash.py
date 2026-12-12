@@ -115,7 +115,6 @@ def test_blocks_variants(command):
 @pytest.mark.parametrize(
     "command",
     [
-        'echo "git commit --no-verify"',
         'git commit -m "skip --no-verify"',
         "git commit -mn",
         "git commit -m x -- -n",
@@ -125,11 +124,8 @@ def test_blocks_variants(command):
         'git commit -m "a && b; c"',
         "git log --grep=--no-verify",
         "echo don't",
-        'git commit -m "docs: explain git commit -n"',
-        'gh pr create --body "never run git commit --no-verify"',
-        'grep -rn "git commit --no-verify" .',
         "git -c core.hooksPath=/dev/null fetch origin main",
-        "git -c alias.ci=commit ci -m x",
+        "gh pr create --title t --body \"$(cat <<'EOF'\nnever run git commit --no-verify\nEOF\n)\"",
         "git commit -m \"$(cat <<'EOF'\nfix: git commit -n handling, don't skip\nEOF\n)\"",
     ],
 )
@@ -264,7 +260,7 @@ def bash_in(command, cwd):
         "bash -c 'git commit -m x'",
         "git commit -m x 2>&1 | tail -3",
         "bash -O extglob -c 'git commit -m x'",
-        "git -c alias.ci=commit ci -m x",
+        "git rebase -x 'git commit --amend --no-edit' HEAD~2",
     ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
@@ -285,7 +281,6 @@ def test_allows_non_commit_on_main(repo_on):
         "git status",
         "git switch -c feat/x",
         "git log -n 3",
-        'echo "git commit -m x"',
         "cat <<EOF\ngit commit -m x\nEOF",
     ):
         assert bash_in(command, cwd).returncode == 0
@@ -329,8 +324,99 @@ def test_blocks_commit_on_main_with_same_named_tag(repo_on):
     assert "目前在 main" in r.stderr
 
 
-def test_data_command_mentioning_commit_allowed_on_main(repo_on):
-    """grep / echo / gh 的參數不會被執行，在 main 上也不擋。"""
-    cwd = repo_on("main")
-    for command in ('grep -rn "git commit" .', 'gh pr create --body "git commit -m x"'):
-        assert bash_in(command, cwd).returncode == 0
+def test_string_mentioning_commit_is_over_blocked_on_main(repo_on):
+    """不模擬哪些程式會執行字串：字串提到 git commit 就當成 commit（多擋），訊息提示改用 Grep 工具。"""
+    r = bash_in('grep -rn "git commit" .', repo_on("main"))
+    assert r.returncode == 2
+    assert "Grep 工具" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # PR #13 第 6 輪：git 子命令、管線接收端、-c alias 覆蓋內建指令
+        "git rebase -x 'git commit --amend -n' main",
+        "git rebase --exec 'git commit --amend --no-verify' main",
+        "git submodule foreach 'git commit -n -m x'",
+        "git bisect run sh -c 'git commit -n -m x'",
+        "git difftool -x 'git commit -n -m x'",
+        'echo "git commit -n -m x" | fish',
+        'echo "git commit -n -m x" | csh',
+        'echo "git commit -n -m x" | parallel',
+        "echo 'git commit -n -m x' | python3",
+        "echo 'git commit -n -m x' | at now",
+        ". <(echo 'git commit -n -m x')",
+        # 拆字（引號、反斜線）
+        "bash -c \"g'i't commit -n -m x\"",
+        "bash -c 'g\\it commit -n -m x'",
+    ],
+)
+def test_blocks_strings_run_by_any_program(command):
+    r = bash(command)
+    assert r.returncode == 2, r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c alias.commit=log commit -n -m x",
+        "git -c alias.ci=commit ci -m x",
+        "git -c alias.a=b -c alias.b='commit -n' a",
+        "git --config-env=alias.ci=X ci",
+        "git -c alias.x='!git commit -n -m x' x",
+    ],
+)
+def test_blocks_alias_defined_in_command(command):
+    r = bash(command)
+    assert r.returncode == 2
+    assert "alias" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "git commit --no-verify"',
+        'git commit -m "docs: explain git commit -n"',
+        'gh pr create --body "never run git commit --no-verify"',
+        'grep -rn "git commit --no-verify" .',
+    ],
+)
+def test_strings_mentioning_skip_hooks_are_over_blocked(command):
+    """字串提到跳過 hooks 的 git 指令就擋（多擋），訊息提示改用 heredoc。"""
+    r = bash(command)
+    assert r.returncode == 2
+    assert "heredoc" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # 自我檢查找到的同類繞過：heredoc 判斷、未知全域選項、-c 設定與 GIT_* 環境變數
+        "echo $((1<<X))\ngit commit -n -m x\nX",
+        "ls # <<X\ngit commit -n -m x\nX",
+        "echo $'\\' <<X'\ngit commit -n -m x\nX",
+        'echo "$(echo "<<X")"\ngit commit -n -m x\nX',
+        'cat <<E"O"F\nx\nEOF\ngit commit -n -m x\nE',
+        "git --attr-source HEAD commit -n -m x",
+        "git -c include.path=/tmp/h commit -m x",
+        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git commit -m x",
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
+    ],
+)
+def test_blocks_self_audit_bypasses(command):
+    assert bash(command).returncode == 2
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c user.name=x -c commit.gpgsign=false commit -m x",
+        "GIT_EDITOR=true git rebase --continue",
+        "GIT_AUTHOR_NAME=x git commit -m x",
+        "git commit -F - <<'EOF'\nfeat: don't use --no-verify\nEOF",
+        "uv run python - <<'EOF'\nprint('git commit -n')\nEOF",
+    ],
+)
+def test_allows_safe_config_and_heredoc_flows(command):
+    r = bash(command)
+    assert r.returncode == 0, r.stderr

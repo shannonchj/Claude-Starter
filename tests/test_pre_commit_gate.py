@@ -63,7 +63,6 @@ def test_registered_in_repo_settings():
         "git status",
         "git push -u origin feat/x",
         "ls",
-        'echo "git commit -m x"',
         "cat <<EOF\ngit commit -m x\nEOF",
         "python3 - <<'EOF'\nprint(\"don't git commit\")\nEOF",
         "ls /x/.git commit",
@@ -152,6 +151,8 @@ def test_malformed_input_fails_closed(payload):
         "timeout 600 git commit -m x",
         "bash -c 'git commit -m x'",
         "git commit -m x 2>&1 | tail -3",
+        'echo "git commit -m x"',  # 字串提到 git commit：寧可多跑一次關卡
+        "git -c alias.ci=commit ci -m x",
     ],
 )
 def test_global_options_still_gated(repo, command):
