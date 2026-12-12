@@ -51,3 +51,49 @@ def test_migration_reviewer_referenced():
     )
     assert "migration-reviewer" in stack_md
     assert "migration-reviewer" in guide
+
+
+# ---- 權限：會改檔或寫 DB 的指令不在 allow（stack-hook-and-permissions）----
+
+FASTAPI = REPO / "stacks" / "python-fastapi"
+
+
+def _fastapi_permissions():
+    import json
+
+    return json.loads((FASTAPI / "settings.stack.json").read_text(encoding="utf-8"))["permissions"]
+
+
+def test_stack_allow_has_no_write_commands():
+    perms = _fastapi_permissions()
+    allow, ask = perms["allow"], perms["ask"]
+    assert not [r for r in allow if r.startswith("Bash(uv run alembic upgrade")]
+    assert "Bash(uv run ruff:*)" not in allow
+    # 權限順序是 deny → ask → allow，與規則具體程度無關：allow 中的 ruff 只能是精確的檢查指令
+    ruff_allow = [r for r in allow if r.startswith("Bash(uv run ruff")]
+    assert ruff_allow == [
+        "Bash(uv run ruff format --check app tests)",
+        "Bash(uv run ruff check app tests)",
+    ]
+    assert not [r for r in ruff_allow if "*" in r or "--fix" in r]
+    assert "Bash(uv run alembic upgrade:*)" in ask
+    assert "Bash(uv run ruff check --fix:*)" in ask
+
+
+def test_ask_does_not_cover_quality_gate_checks():
+    """ask 優先於 allow：任何 ask 規則都不能蓋到 Quality Gate 的檢查指令，否則每次都會詢問。"""
+    ask = _fastapi_permissions()["ask"]
+    for command in ("uv run ruff format --check app tests", "uv run ruff check app tests"):
+        for rule in ask:
+            pattern = rule[len("Bash(") : -1]
+            prefix = pattern.removesuffix(":*")
+            matched = command.startswith(prefix) if pattern.endswith(":*") else command == prefix
+            assert not matched, (rule, command)
+
+
+def test_ruff_allow_matches_quality_gate():
+    """allow 的精確指令必須與 CLAUDE.stack.md 的 Quality Gate 完全一致。"""
+    stack_md = (FASTAPI / "CLAUDE.stack.md").read_text(encoding="utf-8")
+    for rule in _fastapi_permissions()["allow"]:
+        if rule.startswith("Bash(uv run ruff"):
+            assert f"`{rule[len('Bash(') : -1]}`" in stack_md, rule
