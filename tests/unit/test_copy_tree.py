@@ -35,6 +35,10 @@ def test_existing_overwritten_with_force(tmp_path):
         (".gitkeep", ()),
         ("pkg/__pycache__/x.cpython-312.pyc", ()),
         ("y.pyc", ()),
+        (".DS_Store", ()),
+        ("sub/.DS_Store", ()),
+        ("Thumbs.db", ()),
+        ("sub/desktop.ini", ()),
         ("sub/skipped.txt", {"sub/skipped.txt"}),
     ],
 )

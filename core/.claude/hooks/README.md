@@ -31,7 +31,7 @@
 用舊版 claude-starter 產生的專案，`.claude/settings.json` 的 hook 指令是 `python3 -X utf8 ...` 或 `python -X utf8 ...`。升級方式：
 
 1. 從新版 starter 複製 `core/.claude/hooks/run_hook.sh` 與 `core/.claude/hooks/.gitattributes` 到專案的 `.claude/hooks/`
-2. 把 `.claude/settings.json`（與 `settings.local.json`）中的 hook 指令改為：
+2. 在專案資料夾重新執行 `claude-starter`，它會替換 `.claude/settings.json` 中舊格式的 hook 指令；也可以手動修改（`settings.local.json` 只能手動修改），把 hook 指令改為：
    - PreToolUse 的安全 hook：`sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard <script>.py`
    - 其他 hook：`sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft <script>.py`
 3. 在 Claude Code 執行 `/hooks` 確認指令已更新，再請 Claude 執行 `git push --force` 確認會被擋下

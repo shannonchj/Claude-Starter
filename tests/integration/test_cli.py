@@ -214,10 +214,12 @@ def test_no_overwrite_by_default(fake_templates, tmp_path, capsys):
     write(target / ".claude" / "settings.json", "{}")
     assert cli.main(["--target", str(target)]) == 0
     assert (target / "CLAUDE.md").read_text(encoding="utf-8") == "custom md"
-    assert (target / ".claude" / "settings.json").read_text(encoding="utf-8") == "{}"
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "permissions" in settings and "hooks" in settings
     out = capsys.readouterr().out
     assert "略過（已存在）：CLAUDE.md" in out
-    assert "略過（已存在）：.claude/settings.json" in out
+    assert "既有 CLAUDE.md 未修改" in out
+    assert "合併：.claude/settings.json" in out
 
 
 def test_force_overwrites(fake_templates, tmp_path):
@@ -307,3 +309,107 @@ def test_stack_rules_and_agents_copied(fake_templates, tmp_path):
     assert cli.main(["--target", str(target)]) == 0
     assert (target / ".claude" / "rules" / "db.md").is_file()
     assert (target / ".claude" / "agents" / "demo-agent.md").is_file()
+
+
+# ---- 既有專案：settings.json 合併、雜物、--stack 驗證 ----
+
+
+def test_existing_settings_registers_hooks(tmp_path):
+    target = tmp_path / "proj"
+    write(
+        target / ".claude" / "settings.json",
+        json.dumps({"permissions": {"allow": ["Bash(make:*)"]}}),
+    )
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["permissions"]["allow"][0] == "Bash(make:*)"
+    scripts = [hook_script(h) for _, h in hook_commands(settings)]
+    for script in ("block_dangerous_bash.py", "protect_files.py", "ruff_format.py"):
+        assert scripts.count(script) == 1, script
+    assert "Bash(git add .)" in settings["permissions"]["deny"]
+
+
+def test_existing_old_format_hooks_replaced(tmp_path):
+    target = tmp_path / "proj"
+    old = 'python3 -X utf8 "$CLAUDE_PROJECT_DIR"/.claude/hooks/block_dangerous_bash.py'
+    write(
+        target / ".claude" / "settings.json",
+        json.dumps(
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {"matcher": "Bash", "hooks": [{"type": "command", "command": old}]}
+                    ]
+                }
+            }
+        ),
+    )
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    commands = [h["command"] for _, h in hook_commands(settings)]
+    assert old not in commands
+    assert [hook_script({"command": c}) for c in commands].count("block_dangerous_bash.py") == 1
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]", '{"hooks": []}'])
+def test_invalid_existing_settings_aborts(tmp_path, capsys, content):
+    target = tmp_path / "proj"
+    write(target / ".claude" / "settings.json", content)
+    before = tree(target)
+    assert cli.main(["--target", str(target)]) == 1
+    assert tree(target) == before
+    assert "無法解析" in capsys.readouterr().err
+
+
+def test_force_keeps_existing_permissions(tmp_path):
+    target = tmp_path / "proj"
+    write(
+        target / ".claude" / "settings.json",
+        json.dumps({"permissions": {"allow": ["Bash(make:*)"]}, "model": "x"}),
+    )
+    assert cli.main(["--target", str(target), "--force"]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "Bash(make:*)" in settings["permissions"]["allow"]
+    assert settings["model"] == "x"
+    assert "protect_files.py" in {hook_script(h) for _, h in hook_commands(settings)}
+
+
+def test_existing_settings_reapply_idempotent(tmp_path, capsys):
+    target = tmp_path / "proj"
+    write(
+        target / ".claude" / "settings.json",
+        json.dumps({"permissions": {"allow": ["Bash(make:*)"]}}),
+    )
+    assert cli.main(["--target", str(target)]) == 0
+    before = tree(target)
+    capsys.readouterr()
+    assert cli.main(["--target", str(target)]) == 0
+    assert tree(target) == before
+    assert "已是最新：.claude/settings.json" in capsys.readouterr().out
+
+
+def test_unregistered_hook_fails(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "proj"
+    write(target / ".claude" / "settings.json", "{}")
+    monkeypatch.setattr(cli, "merge_into_existing", lambda existing, template, managed: existing)
+    assert cli.main(["--target", str(target)]) == 1
+    err = capsys.readouterr().err
+    assert "已複製但未註冊" in err
+    assert "block_dangerous_bash.py" in err and "protect_files.py" in err
+
+
+def test_junk_files_not_copied(fake_templates, tmp_path):
+    for name in cli.JUNK_NAMES:
+        write(fake_templates / "core" / name, "junk")
+        write(fake_templates / "core" / "docs" / name, "junk")
+        write(fake_templates / "stacks" / "demo" / "hooks" / name, "junk")
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target)]) == 0
+    assert not [p for p in target.rglob("*") if p.name in cli.JUNK_NAMES]
+
+
+@pytest.mark.parametrize("stack", ["../core", "../stacks/python-fastapi", "python-fastapi/"])
+def test_stack_path_traversal_rejected(tmp_path, stack):
+    target = tmp_path / "proj"
+    assert cli.main(["--stack", stack, "--target", str(target)]) == 1
+    assert not target.exists()

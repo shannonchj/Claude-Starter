@@ -25,7 +25,11 @@ def main() -> int:
         metavar="[stack] target",
         help=f"技術棧名稱（stacks/ 下的資料夾，省略時為 {DEFAULT_STACK}）與目標專案路徑",
     )
-    parser.add_argument("--force", action="store_true", help="覆蓋已存在的檔案")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="覆蓋已存在的檔案（.claude/settings.json 一律合併，不會覆蓋）",
+    )
     parser.add_argument("--list", action="store_true", help="列出可用技術棧")
     args = parser.parse_args()
 

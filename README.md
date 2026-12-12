@@ -106,7 +106,7 @@ cd my-project
 claude-starter                          # 預設技術棧 python-fastapi，已存在的檔案不會被覆蓋
 claude-starter --stack <stack>          # 指定技術棧
 claude-starter --list                   # 列出可用技術棧
-claude-starter --force                  # 強制覆蓋既有檔案
+claude-starter --force                  # 強制覆蓋既有檔案（.claude/settings.json 一律合併，不會覆蓋）
 claude-starter --target ../other        # 套用到其他資料夾
 
 # 模板更新後
@@ -154,7 +154,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 1. 複製 `core/` 全部內容到目標專案
 2. 組合 `CLAUDE.md`：`CLAUDE.stack.md` 中與 `CLAUDE.base.md` 同名的 `##` 段落（「環境與指令」「目錄」）取代 base 的佔位內容，其他段落（「技術棧規則」）插入 `@@STACK@@` 位置
 3. 組合 `REVIEW.md`：用 `stacks/<stack>/review-scope.txt` 取代 `review-scope` 區塊（沒有就用 core 的通用預設）
-4. 合併 `core/.claude/settings.json` 與 `stacks/<stack>/settings.stack.json`（權限清單去重、hooks 依事件合併）
+4. 合併 `core/.claude/settings.json` 與 `stacks/<stack>/settings.stack.json`（權限清單去重、hooks 依事件合併），再合併進既有 `.claude/settings.json`（保留既有設定，舊格式的 hook 指令會被替換；既有檔案不是合法 JSON 時不寫入任何檔案並以 exit 1 結束）
 5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`；`notify.py`、`session_start.py` 只在指定 `--with-*` 時複製
 6. 合併 `core/.gitignore` 與 `stacks/<stack>/gitignore`，只追加目標專案缺少的規則
 7. hooks 指令一律透過 `.claude/hooks/run_hook.sh` 啟動，由它在執行時尋找 Python 3，產生的 `settings.json` 與平台無關（見 `core/.claude/hooks/README.md`「啟動器」）
@@ -201,7 +201,9 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 
 ## 升級既有專案
 
-`claude-starter` 預設不覆蓋已存在的檔案，模板更新不會自動進入既有專案。需要時手動合併，例如：
+重新執行 `claude-starter` 會把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
+
+`CLAUDE.md` 等其他檔案的模板更新不會自動進入既有專案，需要時手動合併，例如：
 
 - CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/ship-pr`、verifier 都依賴它）
 - python-fastapi 的 Quality Gate ruff 指令改為只檢查 `app tests`（不要用 `.`：會依專案設定檢查並改寫 `.claude/hooks`）
