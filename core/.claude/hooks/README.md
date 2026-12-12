@@ -54,9 +54,10 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
 
 - 切 token 前先移除續行（`\` + 換行）與 heredoc 本文（只認引號外的 `<<`），所以 heredoc 裡的 commit 訊息不會干擾判斷；`2>&1`、`>&2`、`&>` 等 redirect 先移除或改寫，不會把指令從 `&` 切開
 - 以 `;`、`&&`、`||`、`|`、`&`、`(`、`)`、反引號、換行切成單一指令
-- 單一指令中**任何位置**檔名是 `git` 的 token（`/usr/bin/git`、`"git"` 也算）都當成 git 呼叫，所以 `sudo`、`timeout`、`xargs` 等前綴不必列舉；`sh`/`bash`/`zsh -c '...'` 與 `eval` 的字串參數遞迴解析
-- 依序略過 git 全域選項（`-c`、`-C`、`--git-dir`、`--work-tree`、`--namespace` 會吃下一個值）找出子命令
-- **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫），或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
+- 單一指令中**任何位置**檔名是 `git` 的 token（`/usr/bin/git`、`"git"` 也算）都當成 git 呼叫，所以 `sudo`、`timeout`、`xargs` 等前綴不必列舉
+- **參數字串列舉安全的一方**：只有 `echo`、`printf`、`grep`、`rg`、`cat`、`gh`、`git` 等指令（`DATA_COMMANDS`）的參數確定不會被執行。其他指令（`sh -c`、`bash -O x -c`、`ssh`、`su -c`、`python -c`、不認得的工具）的參數字串只要含 `git` 字樣就遞迴解析；含 `$(...)` 或反引號的字串一律遞迴解析；命令中出現 `sh`、`bash`、`eval`、`xargs`、`source` 時取消上述例外（例如 `echo "..." | bash`）。漏列的後果是多擋，不是漏擋
+- 依序略過 git 全域選項（`-c`、`-C`、`--git-dir`、`--work-tree`、`--namespace`、`--config-env` 會吃下一個值）找出子命令；`-c alias.x=...` 定義的 alias 會展開，`!` 開頭的 shell alias 遞迴解析
+- **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`（或 `--config-env`），或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
 - **無法解析**（引號未配對）且命令含 `git` 字樣時阻擋（fail-closed），請 Claude 改寫
 
@@ -72,9 +73,11 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR
 - `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（跳過 git hooks 的判斷仍涵蓋這些寫法）
 
-git commit 判斷的其他限制：git alias（`git ci`）、變數展開（`$GIT commit`）、`su -c`、`ssh host '...'`、script 檔內的命令不解析。為了不漏擋，以下寫法會被多擋：未加引號的 `echo git commit -n`、引號內的 `&&`、`;`（當成指令分界）、`#` 後的內容（不視為註解，`git commit -m x # --no-verify` 會被擋）。
+**git commit 判斷的範圍**：只判斷命令文字裡寫明的 git 呼叫，包括巢狀在 `sh -c`、`eval`、命令替換、`-c alias.*` 裡的字串。執行時才決定的內容不在範圍內：變數展開（`$GIT commit`、`git $FLAGS`）、從檔案或網路讀進來的命令、`.gitconfig` 的 alias 與 `core.hooksPath`、`GIT_CONFIG_*` 環境變數、script 檔內的命令。這些由 GitHub branch protection 與 CI 把關。
 
-其他未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
+為了不漏擋，以下寫法會被多擋：未加引號的 `echo git commit -n`；非 `DATA_COMMANDS` 指令的參數含 git 指令文字（例如 `python3 x.py "git commit -n"`，在 main 上 `npm test -- "git commit"` 也會被當成 commit）；引號內的 `&&`、`;`（當成指令分界）；`#` 後的內容（不視為註解，`git commit -m x # --no-verify` 會被擋）；`-c core.hooksPath=<自訂路徑>` 的 commit / push。
+
+其他規則（regex）未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
 push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（見 `docs/security/permission-policy.md`「GitHub 端防護」）。
 需要真正的隔離時，使用 Sandbox（`docs/security/sandbox-policy.md`）與 permission deny 規則，不要以增加 regex 代替。
 

@@ -46,8 +46,17 @@ HEREDOC = re.compile(r"""<<(?!<)(-?)[ \t]*(['"]?)([A-Za-z0-9_]+)\2""")
 # 否則其中的 & 會被當成指令分界，把後面的參數切到另一個指令
 FD_REDIRECT = re.compile(r"\d*[<>]&(?:\d+-?|-)")
 BOTH_REDIRECT = re.compile(r"&(>>?)")
-# 會把字串參數當成命令執行的 shell
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+# 參數字串的處理方式是「列舉安全的一方」：只有這些指令的參數確定不會被當成命令執行，
+# 其他指令（sh -c、ssh、su -c、python -c、不認得的工具……）的參數字串含 git 就遞迴解析。
+# 漏列的後果是多擋，不是漏擋
+DATA_COMMANDS = {"echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "head", "tail"}
+DATA_COMMANDS |= {"less", "wc", "jq", "gh", "git"}
+# 出現這些時，管線或參數可能被當成命令執行，DATA_COMMANDS 的例外取消
+# 不含 `.`：它常是路徑參數，而 `. script` 執行的是檔案，不是字串
+INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh", "eval", "xargs", "source"}
+GIT_WORD = re.compile(r"\bgit\b", re.IGNORECASE)
+SUBSTITUTION = re.compile(r"\$\(|`")
+COMMAND_CHARS = re.compile(r"[\s;&|()]")
 MAX_DEPTH = 5
 # git 全域選項中會吃下一個 token 當值的；切換 repo 的另外標記
 GIT_VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"}
@@ -82,6 +91,7 @@ class GitCall(NamedTuple):
     subcommand: str | None
     args: list[str]
     switches_repo: bool
+    config: tuple = ()  # -c / --config-env 的 key=value
 
 
 def strip_heredocs(text):
@@ -157,56 +167,78 @@ def basename(token):
     return name.removesuffix(".exe")
 
 
-def shell_script(argv):
-    """argv[0] 是 shell；有 -c（可與其他短選項合寫，如 -lc）時回傳要執行的字串。"""
-    i, has_c = 1, False
-    while i < len(argv):
-        token = argv[i]
-        if token in ("-o", "+o"):
-            i += 2
-        elif token[:1] in "-+" and len(token) > 1 and token != "--":
-            has_c = has_c or (not token.startswith("--") and "c" in token)
-            i += 1
-        else:
-            break
-    return argv[i] if has_c and i < len(argv) else None
-
-
 def parse_git(argv):
-    """argv[0] 是 git；解析全域選項，回傳 GitCall。"""
-    i, switches_repo = 1, False
+    """argv[0] 是 git；解析全域選項，回傳 GitCall。-c 定義的非 shell alias 會展開。"""
+    i, switches_repo, config = 1, False, []
     while i < len(argv) and argv[i].startswith("-"):
         opt = argv[i]
         name = opt.split("=", 1)[0]
         if name in GIT_REPO_OPTS:
             switches_repo = True
+        if opt in ("-c", "--config-env") and i + 1 < len(argv):
+            config.append(argv[i + 1])
+        elif name == "--config-env" and "=" in opt:
+            config.append(opt.split("=", 1)[1])
         i += 2 if opt in GIT_VALUE_OPTS else 1
     if i >= len(argv):
-        return GitCall(None, [], switches_repo)
-    return GitCall(argv[i], argv[i + 1 :], switches_repo)
+        return GitCall(None, [], switches_repo, tuple(config))
+    subcommand, args = argv[i], argv[i + 1 :]
+    alias = config_aliases(config).get(subcommand.lower())
+    if alias is not None and not alias.startswith("!"):
+        try:
+            expanded = shlex.split(alias)
+        except ValueError as exc:
+            raise UnparsableCommand(str(exc)) from exc
+        if expanded:
+            subcommand, args = expanded[0], expanded[1:] + args
+    return GitCall(subcommand, args, switches_repo, tuple(config))
+
+
+def config_aliases(config):
+    """-c alias.<name>=<value> → {name: value}。"""
+    aliases = {}
+    for item in config:
+        key, sep, value = item.partition("=")
+        if sep and key.lower().startswith("alias."):
+            aliases[key[len("alias.") :].lower()] = value
+    return aliases
+
+
+def should_recurse(token, data_command):
+    """參數字串可能被當成命令執行時回傳 True（只看含 git 字樣的）。"""
+    if not GIT_WORD.search(token):
+        return False
+    if SUBSTITUTION.search(token):
+        return True  # $(...) 與反引號在雙引號內也會執行
+    return not data_command and COMMAND_CHARS.search(token) is not None
 
 
 def git_invocations(command, depth=0):
     """回傳命令中每個 git 呼叫。引號未配對或巢狀過深時丟出 UnparsableCommand。
 
-    不只看指令開頭：單一指令中任何 basename 是 git 的 token 都當成 git 呼叫的起點，
-    所以 sudo、timeout、xargs 等前綴不必逐一列舉（代價是 `echo git commit -n` 這種未加引號的
-    文字也會被當成 git 呼叫，只會多擋）。`sh -c '...'`、`eval ...` 的字串參數遞迴解析。
+    - 單一指令中任何位置 basename 是 git 的 token 都當成 git 呼叫的起點，前綴不必列舉
+      （未加引號的 `echo git commit -n` 也算，只會多擋）
+    - 參數字串含 git 時，除非指令在 DATA_COMMANDS 且命令中沒有 interpreter，否則遞迴解析；
+      含 $(...)、反引號的一律遞迴解析
+    - `-c alias.x='!...'` 的 shell alias 遞迴解析
     """
     if depth > MAX_DEPTH:
-        raise UnparsableCommand("巢狀 shell / eval 過深")
+        raise UnparsableCommand("巢狀字串過深")
+    commands = split_commands(command)
+    has_interpreter = any(basename(t) in INTERPRETERS for argv in commands for t in argv)
     calls = []
-    for argv in split_commands(command):
+    for argv in commands:
+        data_command = basename(argv[0]) in DATA_COMMANDS and not has_interpreter
         for i, token in enumerate(argv):
-            name = basename(token)
-            if name == "git":
-                calls.append(parse_git(argv[i:]))
-            elif name in SHELLS:
-                script = shell_script(argv[i:])
-                if script is not None:
-                    calls.extend(git_invocations(script, depth + 1))
-            elif name == "eval":
-                calls.extend(git_invocations(" ".join(argv[i + 1 :]), depth + 1))
+            if basename(token) == "git":
+                call = parse_git(argv[i:])
+                calls.append(call)
+                for alias in config_aliases(call.config).values():
+                    if alias.startswith("!"):
+                        calls.extend(git_invocations(alias[1:], depth + 1))
+            # 包含第一個 token：`(` 等分界之後，被引號包住的字串也可能是新指令的開頭
+            if should_recurse(token, data_command):
+                calls.extend(git_invocations(token, depth + 1))
     return calls
 
 
@@ -249,7 +281,13 @@ def push_skips_hooks(args):
     return False
 
 
+def overrides_hooks_path(call):
+    return any(c.partition("=")[0].lower() == "core.hookspath" for c in call.config)
+
+
 def skips_hooks(call):
+    if call.subcommand in ("commit", "push") and overrides_hooks_path(call):
+        return True  # -c core.hooksPath=... 等同 --no-verify
     if call.subcommand == "commit":
         return commit_skips_hooks(call.args)
     if call.subcommand == "push":

@@ -92,6 +92,20 @@ def test_blocks(command):
         'echo "<<X"\ngit commit --no-verify -m x\nX',
         "git commit -m x 2>&1 --no-verify",
         "git commit -m x &>/dev/null -n",
+        # PR #13 第 5 輪：shell 選項、雙引號內的命令替換；以及同類的 -c 覆寫
+        "bash -O extglob -c 'git commit -n -m x'",
+        "bash -eo pipefail -c 'git commit --no-verify -m x'",
+        "bash --rcfile f -c 'git commit -n -m x'",
+        'echo "$(git commit --no-verify -m x)"',
+        'echo "`git commit -n -m x`"',
+        "ssh host 'git commit -n -m x'",
+        "su -c 'git commit -n -m x'",
+        "python3 -c \"import os; os.system('git commit -n -m x')\"",
+        'echo "git commit -n -m x" | bash',
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "git --config-env=core.hooksPath=HOOKS push origin feat/x",
+        "git -c alias.ci='commit -n' ci -m x",
+        "git -c alias.x='!git commit -n -m x' x",
     ],
 )
 def test_blocks_variants(command):
@@ -111,6 +125,12 @@ def test_blocks_variants(command):
         'git commit -m "a && b; c"',
         "git log --grep=--no-verify",
         "echo don't",
+        'git commit -m "docs: explain git commit -n"',
+        'gh pr create --body "never run git commit --no-verify"',
+        'grep -rn "git commit --no-verify" .',
+        "git -c core.hooksPath=/dev/null fetch origin main",
+        "git -c alias.ci=commit ci -m x",
+        "git commit -m \"$(cat <<'EOF'\nfix: git commit -n handling, don't skip\nEOF\n)\"",
     ],
 )
 def test_allows_tokenized(command):
@@ -243,6 +263,8 @@ def bash_in(command, cwd):
         "timeout 60 git commit -m x",
         "bash -c 'git commit -m x'",
         "git commit -m x 2>&1 | tail -3",
+        "bash -O extglob -c 'git commit -m x'",
+        "git -c alias.ci=commit ci -m x",
     ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
@@ -305,3 +327,10 @@ def test_blocks_commit_on_main_with_same_named_tag(repo_on):
     r = bash_in("git commit -m x", cwd)
     assert r.returncode == 2
     assert "目前在 main" in r.stderr
+
+
+def test_data_command_mentioning_commit_allowed_on_main(repo_on):
+    """grep / echo / gh 的參數不會被執行，在 main 上也不擋。"""
+    cwd = repo_on("main")
+    for command in ('grep -rn "git commit" .', 'gh pr create --body "git commit -m x"'):
+        assert bash_in(command, cwd).returncode == 0

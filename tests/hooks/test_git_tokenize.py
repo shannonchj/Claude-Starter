@@ -229,3 +229,77 @@ def test_commit_skips_hooks(args, expected):
 )
 def test_push_skips_hooks(args, expected):
     assert hook.push_skips_hooks(args) is expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -O extglob -c 'git commit'",
+        "bash --rcfile f -c 'git commit'",
+        "ssh host 'git commit'",
+        "su -c 'git commit'",
+        "unknown-tool --run 'git commit'",
+        "python3 -c \"os.system('git commit')\"",
+        'echo "$(git commit)"',
+        'echo "x `git commit` y"',
+        'grep x "$(git commit)"',
+        'echo "git commit" | bash',
+        'echo "git commit" | xargs -I{} sh -c {}',
+        'printf "git commit" | source /dev/stdin',
+    ],
+)
+def test_strings_that_may_run_are_parsed(command):
+    assert "commit" in [c[0] for c in calls(command)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "git commit"',
+        'printf "%s" "git commit"',
+        'grep -rn "git commit" .',
+        'rg "git commit" docs',
+        'gh pr create --body "git commit"',
+        'git log --grep "git commit"',
+        'cat "git commit notes.md"',
+        "echo 'git commit' > notes.txt",
+    ],
+)
+def test_data_command_strings_are_not_parsed(command):
+    assert "commit" not in [c[0] for c in calls(command)]
+
+
+def test_strings_without_git_are_not_parsed():
+    assert calls("unknown-tool --run 'ls && pwd'") == []
+
+
+@pytest.mark.parametrize(
+    "command, sub, args",
+    [
+        ("git -c alias.ci='commit -n' ci -m x", "commit", ["-n", "-m", "x"]),
+        ("git -c alias.CI=commit ci", "commit", []),
+        ("git -c alias.st=status ci", "ci", []),
+    ],
+)
+def test_config_alias_expands(command, sub, args):
+    call = hook.git_invocations(command)[0]
+    assert (call.subcommand, call.args) == (sub, args)
+
+
+def test_shell_alias_is_parsed():
+    assert "commit" in [c[0] for c in calls("git -c alias.x='!git commit' x")]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git -c core.hooksPath=/dev/null commit -m x", True),
+        ("git -c core.hookspath=x push origin y", True),
+        ("git --config-env=core.hooksPath=H commit", True),
+        ("git --config-env core.hooksPath=H commit", True),
+        ("git -c core.hooksPath=/dev/null fetch origin main", False),
+        ("git -c core.editor=vim commit", False),
+    ],
+)
+def test_hooks_path_override(command, expected):
+    assert any(hook.skips_hooks(c) for c in hook.git_invocations(command)) is expected
