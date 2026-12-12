@@ -63,7 +63,7 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - `rm -rf /*`：glob
 - `git commit -m x -n`：`-n` 放在非旗標參數之後（避免誤擋 commit 訊息中的 `-n`）
 - `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR
-- `cd ../other && git commit`、`git -C ../other commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄
+- `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（`--no-verify`、`-n` 規則仍會比對這些寫法）
 
 其他未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
 push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（見 `docs/security/permission-policy.md`「GitHub 端防護」）。

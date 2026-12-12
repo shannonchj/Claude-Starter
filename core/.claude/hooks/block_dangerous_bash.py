@@ -10,8 +10,27 @@ import re
 import subprocess
 import sys
 
-# git 子命令前的全域選項：-c k=v、-p / -P、--opt、--opt=v（不含 -C，見 README 已知限制）
-GIT_OPTS = r"(?:\s+(?:(?-i:-c)\s+\S+|-[pP]|--[a-z][-a-z]*(?:=\S+)?))*"
+# git 全域選項的值：可含 "..." 或 '...' 引號包住的空白
+GIT_VAL = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
+# git 子命令前的全域選項：-c k=v、-C <dir>、--git-dir / --work-tree <path>、-p / -P、--opt[=v]
+GIT_OPTS = (
+    r"(?:\s+(?:-[cC]\s+"
+    + GIT_VAL
+    + r"|-[pP]|--(?:git-dir|work-tree|namespace)\s+"
+    + GIT_VAL
+    + r"|--[a-z][-a-z]*(?:="
+    + GIT_VAL
+    + r")?))*"
+)
+# 分支檢查用：不含會切換 repo 的 -C、--git-dir、--work-tree（見 README 已知限制）
+GIT_OPTS_SAME_REPO = (
+    r"(?:\s+(?:(?-i:-c)\s+"
+    + GIT_VAL
+    + r"|-[pP]"
+    + r"|--(?!git-dir\b|work-tree\b)[a-z][-a-z]*(?:="
+    + GIT_VAL
+    + r")?))*"
+)
 
 RULES = [
     (r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|~|\$HOME)(\s|$)", "禁止刪除根目錄或家目錄"),
@@ -43,7 +62,8 @@ RULES = [
 
 
 PROTECTED_BRANCHES = ("main", "master")
-GIT_COMMIT = re.compile(r"\bgit" + GIT_OPTS + r"\s+commit\b", re.IGNORECASE)
+# 開頭不接 . / - 或字元：避免把 `--git-dir /x/.git` 路徑裡的 git 當成指令
+GIT_COMMIT = re.compile(r"(?<![\w./-])git" + GIT_OPTS_SAME_REPO + r"\s+commit\b", re.IGNORECASE)
 
 
 def current_branch(cwd):

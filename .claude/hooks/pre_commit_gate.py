@@ -22,9 +22,18 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# 子命令前的全域選項（-c / -C 帶值、-p / -P、--opt[=v]）；-C 也檢查，寧可多跑一次關卡
+# 子命令前的全域選項（-c / -C、--git-dir / --work-tree 帶值，值可含引號；-p / -P、--opt[=v]）
+# 會切換 repo 的選項也檢查 cwd 的 repo，寧可多跑一次關卡
+GIT_VAL = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
 GIT_COMMIT = re.compile(
-    r"\bgit(?:\s+(?:-[cC]\s+\S+|-[pP]|--[a-z][-a-z]*(?:=\S+)?))*\s+commit\b", re.IGNORECASE
+    r"\bgit(?:\s+(?:-[cC]\s+"
+    + GIT_VAL
+    + r"|-[pP]|--(?:git-dir|work-tree|namespace)\s+"
+    + GIT_VAL
+    + r"|--[a-z][-a-z]*(?:="
+    + GIT_VAL
+    + r")?))*\s+commit\b",
+    re.IGNORECASE,
 )
 SECRET_CONTENT = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "私鑰"),

@@ -62,6 +62,11 @@ def test_blocks(command):
         "git -c x=y commit --no-verify -m x",
         "git --no-pager push --no-verify origin feat/x",
         "git -P commit -n -m x",
+        'git -c user.name="a b" commit --no-verify -m x',
+        "git -c user.name='a b' commit -n -m x",
+        "git --git-dir /x commit --no-verify -m x",
+        "git --work-tree /w push --no-verify origin feat/x",
+        "git -C ../other commit -n -m x",
     ],
 )
 def test_blocks_variants(command):
@@ -174,6 +179,8 @@ def bash_in(command, cwd):
         "git --no-pager commit -m x",
         "git -c user.name=x --no-pager commit -m x",
         "git -P commit -m x",
+        'git -c user.name="a b" commit -m x',
+        "git -c user.name='a b' --no-pager commit -m x",
     ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
@@ -209,9 +216,18 @@ def test_allows_commit_on_detached_head(repo_on):
     assert bash_in("git commit -m x", cwd).returncode == 0
 
 
-def test_git_dash_capital_c_stays_known_limit(repo_on):
-    """`git -C <dir> commit` 不在 cwd 的 repo commit；分支檢查不看它（README 已知限制）。"""
-    assert bash_in("git -C ../other commit -m x", repo_on("main")).returncode == 0
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -C ../other commit -m x",
+        "git --git-dir /x/.git commit -m x",
+        "git --git-dir=/x/.git commit -m x",
+        "git --work-tree /w commit -m x",
+    ],
+)
+def test_repo_switching_options_stay_known_limit(repo_on, command):
+    """切換 repo 的選項不在 cwd 的 repo commit；分支檢查不看它（README 已知限制）。"""
+    assert bash_in(command, repo_on("main")).returncode == 0
 
 
 def test_blocks_commit_on_main_with_same_named_tag(repo_on):
