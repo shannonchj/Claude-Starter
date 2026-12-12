@@ -3,14 +3,18 @@
     "allow": [
       "Bash(uv sync)",
       "Bash(uv run pytest:*)",
-      "Bash(uv run ruff:*)",
+      "Bash(uv run ruff format --check app tests)",
+      "Bash(uv run ruff check app tests)",
       "Bash(uv run mypy:*)",
-      "Bash(uv run alembic upgrade:*)",
       "Bash(uv run alembic revision:*)",
       "Bash(uv run alembic history:*)",
       "Bash(uv run alembic current:*)",
       "Bash(docker compose up -d db)",
       "Bash(docker compose ps:*)"
+    ],
+    "ask": [
+      "Bash(uv run alembic upgrade:*)",
+      "Bash(uv run ruff check --fix:*)"
     ],
     "deny": [
       "Bash(uv run alembic downgrade:*)"

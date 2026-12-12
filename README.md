@@ -207,6 +207,11 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 - python-fastapi 的 Quality Gate ruff 指令改為只檢查 `app tests`（不要用 `.`：會依專案設定檢查並改寫 `.claude/hooks`）
 - skill 改名：`.claude/skills/ship/` → `ship-pr/`、`review/` → `review-changes/`（同步修改 SKILL.md 的 `name:` 與 CLAUDE.md 中的指令名稱）；舊名稱與 Claude Code 內建的 `/ship`、`/review` 衝突，自訂版本不會載入
 - `block_dangerous_bash.py` 新增「在 main / master 上 commit 就阻擋」：把 `core/.claude/hooks/block_dangerous_bash.py` 複製到專案的 `.claude/hooks/`（已註冊，不用改 settings）
+- python-fastapi 權限收緊：重新執行 `claude-starter` 只會**新增** ask 規則，不會刪除既有 allow，請手動修改 `.claude/settings.json`：
+  - 從 `allow` 移除 `Bash(uv run alembic upgrade:*)` 與 `Bash(uv run ruff:*)`
+  - `allow` 加入 `Bash(uv run ruff format --check app tests)`、`Bash(uv run ruff check app tests)`
+  - `ask` 加入 `Bash(uv run alembic upgrade:*)`、`Bash(uv run ruff check --fix:*)`（ask 優先於 allow，不要在 ask 放 `Bash(uv run ruff format:*)`，否則格式檢查也會每次詢問）
+- python-fastapi 的 `ruff_format.py` 改為只格式化專案內、非 `.claude/` 等目錄的檔案：把 `stacks/python-fastapi/hooks/ruff_format.py` 複製到專案的 `.claude/hooks/`（已註冊，不用改 settings）
 - 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
 
 ## 開發 Starter 本身

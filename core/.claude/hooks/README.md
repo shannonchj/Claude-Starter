@@ -97,10 +97,13 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
 
 ## ruff_format.py
 
-- 只執行 `ruff format`（優先 `uv run ruff`）；`ruff check --fix` 會改變程式行為，不自動執行
+- 只執行 `ruff format`（優先 `uv run --no-sync ruff`，不會為了格式化建立 venv 或安裝依賴）；`ruff check --fix` 會改變程式行為，不自動執行
 - 只處理 `.py` / `.pyi`
+- 範圍：只處理專案目錄內的檔案。專案目錄取 `CLAUDE_PROJECT_DIR`，沒有時取 hook 輸入的 `cwd`，兩者都沒有就不處理；路徑經 symlink 解析後在專案外也不處理
+- 路徑中任何一段是 `.claude`、`.github`、`.venv`、`venv`、`node_modules`、`site-packages` 時不處理（`.claude/`、`.github/` 由 claude-starter 管理，不套用專案的 ruff 設定）
+- 在專案目錄執行，讀取專案的 ruff 設定
 - ruff 失敗或逾時（預設 30 秒，`CLAUDE_STARTER_RUFF_TIMEOUT` 可覆寫）→ exit 2，訊息顯示給 Claude
-- 找不到 uv / ruff → exit 0，以 `hookSpecificOutput.additionalContext` 告知 Claude 未格式化
+- 找不到 uv / ruff，或 ruff 不在專案依賴中（uv 回報 `Failed to spawn`）→ exit 0，以 `hookSpecificOutput.additionalContext` 告知 Claude 未格式化
 - 以子程序執行 ruff 不經過 Claude 的工具，不會再次觸發 hook
 
 ## 可選 hooks（預設不啟用）

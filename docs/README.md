@@ -18,6 +18,7 @@
 | Starter 自身 PR review（根目錄 workflow 副本與 `REVIEW.md`） | [specs/2026-12-06-dogfood-pr-review.md](specs/2026-12-06-dogfood-pr-review.md) | 完成 | M26 |
 | Hook 跨平台 Python 啟動器（run_hook.sh） | [specs/2026-12-06-hook-python-launcher.md](specs/2026-12-06-hook-python-launcher.md) | 完成 | M25 |
 | Hook 的 git commit 判斷改用 shlex tokenize | [specs/2026-12-12-hook-git-tokenize.md](specs/2026-12-12-hook-git-tokenize.md) | 完成 | M27–M28 |
+| python-fastapi 的 ruff_format 範圍、alembic / ruff 權限收緊 | [specs/2026-12-13-stack-hook-and-permissions.md](specs/2026-12-13-stack-hook-and-permissions.md) | 完成 | M35 |
 | 7 Generator `--validate` / `--dry-run` | 尚未規劃（見 template-hardening spec 的 roadmap） | — | — |
 
 ## 其他

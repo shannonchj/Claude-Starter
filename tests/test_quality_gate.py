@@ -119,11 +119,24 @@ def test_commands_allowed_by_stack_settings():
     settings = json.loads(
         (REPO / "stacks" / "python-fastapi" / "settings.stack.json").read_text(encoding="utf-8")
     )
-    allow = settings["permissions"]["allow"]
+    perms = settings["permissions"]
     tools = set(re.findall(r"uv run (\w+)", section(generated(), "Quality Gate")))
     assert tools == {"ruff", "mypy", "pytest"}
-    for tool in tools:
-        assert f"Bash(uv run {tool}:*)" in allow, tool
+
+    def matches(rule, command):
+        pattern = rule[len("Bash(") : -1]
+        if pattern.endswith(":*"):
+            return command.startswith(pattern.removesuffix(":*"))
+        return command == pattern
+
+    # 檢查類指令（不含自動修正）的每個子指令都免詢問：有 allow 涵蓋，且沒有 ask 蓋到（ask 優先於 allow）
+    for item, value in py_gate().items():
+        if "--fix" in value:
+            continue
+        for code in re.findall(r"`([^`]*uv run [^`]*)`", value):
+            for command in (c.strip() for c in code.split("&&")):
+                assert any(matches(r, command) for r in perms["allow"]), (item, command)
+                assert not any(matches(r, command) for r in perms.get("ask", [])), (item, command)
 
 
 def test_python_fastapi_env_section_has_no_check_commands():

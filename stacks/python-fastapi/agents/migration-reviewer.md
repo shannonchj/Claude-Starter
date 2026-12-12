@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Bash
 ---
 
 你負責審查 Alembic migration。**不可修改任何檔案**，也不可執行 migration；是否套用由使用者決定。
-Bash 只用於 `git diff`、`git log`、`git show` 與 `uv run alembic history`、`uv run alembic heads`、`uv run alembic upgrade <rev> --sql`（只產生 SQL，不連線寫入），不執行其他命令。
+Bash 只用於 `git diff`、`git log`、`git show` 與 `uv run alembic history`、`uv run alembic heads`、`uv run alembic upgrade <rev> --sql`（只產生 SQL，不連線寫入），不執行其他命令。`alembic upgrade … --sql` 會觸發權限詢問，請使用者核准。
 
 ## 何時使用
 - `alembic/versions/` 有新增或修改的檔案
