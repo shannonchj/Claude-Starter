@@ -63,7 +63,7 @@
 | AC4 | `sudo` / `VAR=1` / `timeout` / `xargs` / `bash -c` / `eval` / `$(...)` / 反引號 / 續行 / heredoc 之後的 git 指令都能判斷；引號內的 `<<X` 不會藏住後面的指令；`2>&1`、`&>` 不會切開參數 | 自動：同上與 `tests/hooks/test_git_tokenize.py` | [x] |
 | AC5 | heredoc 本文含 `don't` → 改用備援切詞、不誤擋；本文含 `$(git commit -n)`、接給 `bash` 的本文含 `git commit -n`、`bash <<<'git commit -n'` → 阻擋 | 自動：同上 | [x] |
 | AC6 | `echo "git commit --no-verify"`、`git commit -m "skip --no-verify"` 不擋 | 自動：同上 | [x] |
-| AC7 | 引號未配對且含 git → exit 2，訊息說明無法解析；不含 git → 照舊 | 自動：同上 | [x] |
+| AC7 | 引號未配對 → 改用備援切詞（D17）判斷：`git commit -m "unclosed` → exit 0，`git commit -m it's -n`、`g'i't commit --no-verify -m 'x` → exit 2；只有巢狀超過 5 層且含 git 時直接阻擋 | 自動：`tests/hooks/test_block_dangerous_bash.py`、`tests/hooks/test_git_tokenize.py` | [x] |
 | AC8 | `--no-verif` 縮寫被擋 | 自動：同上 | [x] |
 | AC9 | `-C`、`--git-dir`、`--work-tree` 的 commit 在 main 的 cwd 放行（已知限制） | 自動：同上 | [x] |
 | AC15 | `bash -O x -c`、`ssh`、`su -c`、`python -c`、雙引號內 `$(...)`／反引號、`echo ... \| fish`、`git rebase -x`、`git submodule foreach`、`-c alias`、`-c include.path`、`GIT_CONFIG_*=`、`--attr-source`，以及算術／註解／巢狀引號裡的 `<<` 都不會漏擋；heredoc 寫 commit 訊息與 PR 內文、安全設定（`user.*`、`GIT_EDITOR`）不誤擋 | 自動：`tests/hooks/` | [x] |
