@@ -1,40 +1,21 @@
 #!/usr/bin/env python3
 """PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
 
-這是 heuristic guard，不是 sandbox：regex 無法完整解析 shell，已知繞過方式見同目錄 README.md。
+這是 heuristic guard，不是 sandbox，已知繞過方式見同目錄 README.md。
+- git commit 相關判斷（main/master 上 commit、--no-verify、commit -n）：先用 shlex 切 token 再判斷
+- 其他規則：regex 比對命令字串
 輸入無法解析時 fail-closed（exit 2）；注意其他非 0 exit code 在 Claude Code 中會被當成放行。
 """
 
+from __future__ import annotations
+
 import json
+import os
 import re
+import shlex
 import subprocess
 import sys
-
-# git 執行檔：git、/usr/bin/git、"git"、'git'；前面須是開頭、空白或 ; & | ( ` 引號，
-# 所以 `--git-dir /x/.git` 這種路徑裡的 .git 不算
-GIT_CMD = r"""(?:^|(?<=[\s;&|(`'"]))(?:[^\s;&|()`'"]*/)?git['"]?(?![\w.-])"""
-# git 全域選項的值：可含 "..." 或 '...' 引號包住的空白
-GIT_VAL = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
-# git 子命令前的全域選項：-c k=v、-C <dir>、--git-dir / --work-tree <path>、-p / -P、--opt[=v]
-GIT_OPTS = (
-    r"(?:\s+(?:-[cC]\s+"
-    + GIT_VAL
-    + r"|-[pP]|--(?:git-dir|work-tree|namespace)\s+"
-    + GIT_VAL
-    + r"|--[a-z][-a-z]*(?:="
-    + GIT_VAL
-    + r")?))*"
-)
-# 分支檢查用：不含會切換 repo 的 -C、--git-dir、--work-tree（見 README 已知限制）
-GIT_OPTS_SAME_REPO = (
-    r"(?:\s+(?:(?-i:-c)\s+"
-    + GIT_VAL
-    + r"|-[pP]|--namespace\s+"
-    + GIT_VAL
-    + r"|--(?!git-dir\b|work-tree\b)[a-z][-a-z]*(?:="
-    + GIT_VAL
-    + r")?))*"
-)
+from typing import NamedTuple
 
 RULES = [
     (r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|~|\$HOME)(\s|$)", "禁止刪除根目錄或家目錄"),
@@ -52,19 +33,196 @@ RULES = [
     (r"\bchmod\s+(-R\s+)?777\b", "禁止 chmod 777"),
     (r"(curl|wget)[^|]*\|\s*(ba|z)?sh\b", "禁止下載後直接執行腳本"),
     (r"\bgh\s+pr\s+merge\b", "禁止由 Claude 合併 PR，請由使用者自行合併"),
-    (
-        GIT_CMD + GIT_OPTS + r"\s+(commit|push)\b.*\s--no-verify\b",
-        "禁止 --no-verify 跳過 git hooks；請修正 hook 回報的問題",
-    ),
-    (
-        GIT_CMD + GIT_OPTS + r"\s+commit\b(\s+--?[a-zA-Z][-a-zA-Z]*)*\s+-[a-zA-Z]*n[a-zA-Z]*(\s|$)",
-        "禁止 git commit -n（等同 --no-verify）跳過 git hooks",
-    ),
 ]
 
-
 PROTECTED_BRANCHES = ("main", "master")
-GIT_COMMIT = re.compile(GIT_CMD + GIT_OPTS_SAME_REPO + r"\s+commit\b", re.IGNORECASE)
+
+# ---------------------------------------------------------------- git 指令解析
+
+SEPARATOR_CHARS = ";&|()\n`"
+# heredoc 開頭：<<WORD、<<-WORD、<<'WORD'、<<"WORD"；不含 here-string <<<
+HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)\s*(['"]?)([A-Za-z0-9_]+)\2""")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# 放在指令前、後面接真正指令的前綴；值為會吃下一個 token 的選項
+PREFIX_COMMANDS = {
+    "sudo": {"-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D"},
+    "env": {"-u", "-C", "-S"},
+    "command": set(),
+    "nohup": set(),
+    "time": set(),
+    "exec": {"-a"},
+    "nice": {"-n"},
+}
+SHELL_KEYWORDS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until"}
+# git 全域選項中會吃下一個 token 當值的；切換 repo 的另外標記
+GIT_VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+GIT_REPO_OPTS = {"-C", "--git-dir", "--work-tree"}
+# git commit 中會吃值的選項
+COMMIT_SHORT_VALUE = set("mFcCt")
+# 值只能直接接在字母後面（-Skeyid、-uno），不吃下一個 token
+COMMIT_SHORT_ATTACHED = set("Su")
+COMMIT_LONG_VALUE = {
+    "--message",
+    "--file",
+    "--reuse-message",
+    "--reedit-message",
+    "--template",
+    "--author",
+    "--date",
+    "--cleanup",
+    "--fixup",
+    "--squash",
+    "--trailer",
+    "--pathspec-from-file",
+}
+NO_VERIFY = "--no-verify"
+NO_VERIFY_MIN_ABBREV = len("--no-ver")  # 更短會與 --no-verbose 等混淆，git 自己會報錯
+
+
+class UnparsableCommand(ValueError):
+    """命令無法用 shlex 切 token（例如引號未配對）。"""
+
+
+class GitCall(NamedTuple):
+    subcommand: str | None
+    args: list[str]
+    switches_repo: bool
+
+
+def strip_heredocs(command):
+    """移除 heredoc 本文（保留 <<WORD 所在的那一行）。"""
+    lines = command.split("\n")
+    out = []
+    pending = []  # (word, allow_tab_indent)
+    for line in lines:
+        if pending:
+            word, dash = pending[0]
+            if (line.lstrip("\t") if dash else line) == word:
+                pending.pop(0)
+            continue
+        out.append(line)
+        pending = [(m.group(3), m.group(1) == "-") for m in HEREDOC.finditer(line)]
+    return "\n".join(out)
+
+
+def split_commands(command):
+    """切成單一指令的 token 串列。引號未配對時丟出 UnparsableCommand。"""
+    text = strip_heredocs(command.replace("\\\n", ""))
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATOR_CHARS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        tokens = list(lexer)
+    except ValueError as exc:
+        raise UnparsableCommand(str(exc)) from exc
+    commands, current = [], []
+    for token in tokens:
+        if token and all(c in SEPARATOR_CHARS for c in token):
+            if current:
+                commands.append(current)
+            current = []
+        else:
+            current.append(token)
+    if current:
+        commands.append(current)
+    return commands
+
+
+def skip_prefixes(argv):
+    """跳過 VAR=value、sudo / env 等前綴與 shell 關鍵字，回傳真正指令開始的位置。"""
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        if ASSIGNMENT.match(token) or token in SHELL_KEYWORDS:
+            i += 1
+        elif token in PREFIX_COMMANDS:
+            value_opts = PREFIX_COMMANDS[token]
+            i += 1
+            while i < len(argv) and (argv[i].startswith("-") or ASSIGNMENT.match(argv[i])):
+                i += 2 if argv[i] in value_opts else 1
+        else:
+            break
+    return i
+
+
+def is_git(token):
+    name = os.path.basename(token).lower()
+    return name in ("git", "git.exe")
+
+
+def parse_git(argv):
+    """argv[0] 是 git；解析全域選項，回傳 GitCall。"""
+    i, switches_repo = 1, False
+    while i < len(argv) and argv[i].startswith("-"):
+        opt = argv[i]
+        name = opt.split("=", 1)[0]
+        if name in GIT_REPO_OPTS:
+            switches_repo = True
+        i += 2 if opt in GIT_VALUE_OPTS else 1
+    if i >= len(argv):
+        return GitCall(None, [], switches_repo)
+    return GitCall(argv[i], argv[i + 1 :], switches_repo)
+
+
+def git_invocations(command):
+    """回傳命令中每個 git 呼叫。引號未配對時丟出 UnparsableCommand。"""
+    calls = []
+    for argv in split_commands(command):
+        start = skip_prefixes(argv)
+        if start < len(argv) and is_git(argv[start]):
+            calls.append(parse_git(argv[start:]))
+    return calls
+
+
+def is_no_verify(token):
+    return len(token) >= NO_VERIFY_MIN_ABBREV and NO_VERIFY.startswith(token.split("=", 1)[0])
+
+
+def commit_skips_hooks(args):
+    """git commit 的參數含 --no-verify（可縮寫）或短選項 -n 時回傳 True；略過選項的值與 -- 之後。"""
+    i = 0
+    while i < len(args):
+        token = args[i]
+        if token == "--":
+            return False
+        if token.startswith("--"):
+            if is_no_verify(token):
+                return True
+            if token in COMMIT_LONG_VALUE:
+                i += 1
+        elif token.startswith("-") and len(token) > 1:
+            for pos, ch in enumerate(token[1:], start=1):
+                if ch == "n":
+                    return True
+                if ch in COMMIT_SHORT_ATTACHED:
+                    break  # 其餘字元是值
+                if ch in COMMIT_SHORT_VALUE:
+                    if pos == len(token) - 1:
+                        i += 1  # 值在下一個 token
+                    break  # 其餘字元是值
+        i += 1
+    return False
+
+
+def push_skips_hooks(args):
+    for token in args:
+        if token == "--":
+            return False
+        if token.startswith("--") and is_no_verify(token):
+            return True
+    return False
+
+
+def skips_hooks(call):
+    if call.subcommand == "commit":
+        return commit_skips_hooks(call.args)
+    if call.subcommand == "push":
+        return push_skips_hooks(call.args)
+    return False
+
+
+# ---------------------------------------------------------------- 分支檢查
 
 
 def current_branch(cwd):
@@ -84,15 +242,20 @@ def current_branch(cwd):
     # 用完整 ref：有同名 tag 時 --abbrev-ref 會回傳 heads/main
     if r.returncode != 0 or not ref.startswith("refs/heads/"):
         return None
-    return ref.removeprefix("refs/heads/")
+    return ref[len("refs/heads/") :]
 
 
-def commit_on_protected_branch(command, cwd):
+def commit_on_protected_branch(calls, cwd):
     """在 main / master 上 commit 時回傳分支名稱。只看 hook 輸入的 cwd；沒有 cwd 時不檢查。"""
-    if not isinstance(cwd, str) or not cwd or not GIT_COMMIT.search(command):
+    if not isinstance(cwd, str) or not cwd:
+        return None
+    if not any(c.subcommand == "commit" and not c.switches_repo for c in calls):
         return None
     branch = current_branch(cwd)
     return branch if branch in PROTECTED_BRANCHES else None
+
+
+# ---------------------------------------------------------------- 進入點
 
 
 def use_utf8_stdio():
@@ -113,6 +276,11 @@ def fail_closed(detail):
     sys.exit(2)
 
 
+def block(reason, command):
+    print(f"已阻擋：{reason}\n指令：{command}", file=sys.stderr)
+    sys.exit(2)
+
+
 def main():
     use_utf8_stdio()
     try:
@@ -126,16 +294,26 @@ def main():
         fail_closed("command 不是字串")
     for pattern, reason in RULES:
         if re.search(pattern, command, re.IGNORECASE):
-            print(f"已阻擋：{reason}\n指令：{command}", file=sys.stderr)
-            sys.exit(2)
-    branch = commit_on_protected_branch(command, data.get("cwd"))
+            block(reason, command)
+    try:
+        calls = git_invocations(command)
+    except UnparsableCommand as exc:
+        if re.search(r"\bgit\b", command, re.IGNORECASE):
+            block(
+                f"無法解析指令（{exc}），無法確認 git 指令是否安全。"
+                "請確認引號成對，多行 commit 訊息改用 heredoc 或 `git commit -F <檔案>`",
+                command,
+            )
+        calls = []
+    if any(skips_hooks(c) for c in calls):
+        block("禁止 --no-verify / git commit -n 跳過 git hooks；請修正 hook 回報的問題", command)
+    branch = commit_on_protected_branch(calls, data.get("cwd"))
     if branch:
-        print(
-            f"已阻擋：目前在 {branch}，不可直接 commit。請先 `git switch -c feat/<主題>`"
-            f"（或 fix/、chore/）再 commit\n指令：{command}",
-            file=sys.stderr,
+        block(
+            f"目前在 {branch}，不可直接 commit。請先 `git switch -c feat/<主題>`"
+            "（或 fix/、chore/）再 commit",
+            command,
         )
-        sys.exit(2)
     sys.exit(0)
 
 

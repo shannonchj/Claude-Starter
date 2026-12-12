@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """本 repo 自用的 PreToolUse hook（Bash）：git commit 前的關卡。exit 2 = 阻擋，stderr 回饋給 Claude。
 
-只在指令含 `git commit` 時動作，依序：
+只在指令含 `git commit` 時動作（判斷沿用 core/.claude/hooks/block_dangerous_bash.py 的
+git_invocations()，heredoc 本文與字串裡的 `git commit` 不算），依序：
 1. staged 檔名：沿用 user/hooks/guard_secrets.py 的 is_secret()（機密模式的唯一來源）
 2. staged diff 新增的行：私鑰、AWS access key、GitHub / Slack token
 3. `uv run python scripts/verify.py verify` 全部通過
@@ -22,23 +23,6 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# 子命令前的全域選項（-c / -C、--git-dir / --work-tree 帶值，值可含引號；-p / -P、--opt[=v]）
-# 會切換 repo 的選項也檢查 cwd 的 repo，寧可多跑一次關卡
-# git 執行檔：git、/usr/bin/git、"git"、'git'；前面須是開頭、空白或 ; & | ( ` 引號，
-# 所以 `--git-dir /x/.git` 這種路徑裡的 .git 不算
-GIT_CMD = r"""(?:^|(?<=[\s;&|(`'"]))(?:[^\s;&|()`'"]*/)?git['"]?(?![\w.-])"""
-GIT_VAL = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
-GIT_COMMIT = re.compile(
-    GIT_CMD
-    + r"(?:\s+(?:-[cC]\s+"
-    + GIT_VAL
-    + r"|-[pP]|--(?:git-dir|work-tree|namespace)\s+"
-    + GIT_VAL
-    + r"|--[a-z][-a-z]*(?:="
-    + GIT_VAL
-    + r")?))*\s+commit\b",
-    re.IGNORECASE,
-)
 SECRET_CONTENT = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "私鑰"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key"),
@@ -63,12 +47,31 @@ def block(message):
     sys.exit(2)
 
 
-def load_is_secret():
-    path = REPO / "user" / "hooks" / "guard_secrets.py"
-    spec = importlib.util.spec_from_file_location("guard_secrets", path)
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.is_secret
+    return module
+
+
+def load_is_secret():
+    return load_module("guard_secrets", REPO / "user" / "hooks" / "guard_secrets.py").is_secret
+
+
+def is_commit(command):
+    """沿用模板 hook 的 git 指令解析（git 指令判斷的唯一來源）。
+
+    會切換 repo 的 -C、--git-dir 也算，檢查 cwd 的 repo，寧可多跑一次關卡；
+    指令無法解析（引號未配對）但含 git 字樣時也算。
+    """
+    parser = load_module(
+        "block_dangerous_bash", REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
+    )
+    try:
+        calls = parser.git_invocations(command)
+    except parser.UnparsableCommand:
+        return re.search(r"\bgit\b", command, re.IGNORECASE) is not None
+    return any(c.subcommand == "commit" for c in calls)
 
 
 def git(cwd, *args):
@@ -149,7 +152,7 @@ def main():
     command = data["tool_input"].get("command", "")
     if not isinstance(command, str):
         block("command 不是字串")
-    if not GIT_COMMIT.search(command):
+    if not is_commit(command):
         sys.exit(0)
     cwd = data.get("cwd") or os.getcwd()
     top = git(cwd, "rev-parse", "--show-toplevel").strip()

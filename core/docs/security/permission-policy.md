@@ -27,7 +27,7 @@
 
 - 一般規則：任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問
 - `/ship-pr` 的授權範圍見 `.claude/skills/ship-pr/SKILL.md`
-- Force push、push 到 main/master、`gh pr merge`、`--no-verify` 另由 hook 阻擋；需要時由使用者自己在終端執行
+- Force push、push 到 main/master、在 main/master 上 commit、`gh pr merge`、`--no-verify` 另由 hook 阻擋；需要時由使用者自己在終端執行
 - ask 規則是 prefix 比對：`gh api` 可同時讀寫，無法用 prefix 區分，未列入；`npm install` 不帶參數（依 lockfile 安裝）也會詢問
 
 ## GitHub 端防護（需在 GitHub 上設定）

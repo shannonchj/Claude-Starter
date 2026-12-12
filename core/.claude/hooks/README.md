@@ -48,9 +48,16 @@ fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所�
 
 ## block_dangerous_bash.py：heuristic guard，不是 sandbox
 
-以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）、`git commit/push --no-verify` 與 `git commit -n`（跳過 git hooks）。
+以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）。
 
-另外，命令含 `git commit`（包括前面帶 `-c k=v`、`-P`、`--no-pager` 等全域選項；`--no-verify`、`-n` 規則也一樣）時會用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`。
+git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_invocations()`）：
+
+- 切 token 前先移除續行（`\` + 換行）與 heredoc 本文，所以 heredoc 裡的 commit 訊息不會干擾判斷
+- 以 `;`、`&&`、`||`、`|`、`&`、`(`、`)`、反引號、換行切成單一指令；跳過 `VAR=value`、`sudo`、`env`、`command`、`nohup`、`time` 等前綴
+- 指令本身的檔名是 `git`（`/usr/bin/git`、`"git"` 也算）才判斷；依序略過 git 全域選項（`-c`、`-C`、`--git-dir`、`--work-tree`、`--namespace` 會吃下一個值）找出子命令
+- **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫），或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
+- **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
+- **無法解析**（引號未配對）且命令含 `git` 字樣時阻擋（fail-closed），請 Claude 改寫
 
 ### 已知限制
 
@@ -61,9 +68,10 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - `git push origin HEAD:main`：refspec 形式
 - `rm -r -f /`：旗標分開寫
 - `rm -rf /*`：glob
-- `git commit -m x -n`：`-n` 放在非旗標參數之後（避免誤擋 commit 訊息中的 `-n`）
 - `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR
-- `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（`--no-verify`、`-n` 規則仍會比對這些寫法）
+- `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（跳過 git hooks 的判斷仍涵蓋這些寫法）
+
+git commit 判斷的其他限制：`bash -c` / `eval` 內的命令、git alias（`git ci`）、變數展開（`$GIT commit`）不解析。為了不漏擋，引號內的 `&&`、`;` 也會被當成指令分界，`#` 不視為註解（`git commit -m x # --no-verify` 會被擋）。
 
 其他未涵蓋：變數展開、alias、`eval`、script 檔內的命令、其他語言（`python -c`）執行的操作。
 push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（見 `docs/security/permission-policy.md`「GitHub 端防護」）。

@@ -12,7 +12,6 @@ KNOWN_GAPS = [
     "git push origin HEAD:main",
     "rm -r -f /",
     "rm -rf /*",
-    "git commit -m x -n",
     "gh api -X PUT repos/o/r/pulls/1/merge",
 ]
 
@@ -70,10 +69,51 @@ def test_blocks(command):
         "/usr/bin/git commit --no-verify -m x",
         '"git" push --no-verify origin feat/x',
         "git --namespace foo commit -n -m x",
+        # shlex tokenize 之後才擋得到的寫法
+        "git commit -m x -n",
+        'git commit -m "msg" --no-verify',
+        "git commit --no-verif -m x",
+        "git commit -am x -n",
+        "sudo git commit -n -m x",
+        "FOO=1 git commit --no-verify -m x",
+        "env FOO=1 git push --no-verify origin feat/x",
+        "echo $(git commit --no-verify -m x)",
+        "echo `git commit -n -m x`",
+        "git \\\ncommit --no-verify -m x",
+        "cat <<EOF\nhello\nEOF\ngit commit --no-verify -m x",
+        "git commit -m x#y --no-verify",
+        "{ git commit -n -m x; }",
     ],
 )
 def test_blocks_variants(command):
     assert bash(command).returncode == 2
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "git commit --no-verify"',
+        'git commit -m "skip --no-verify"',
+        "git commit -mn",
+        "git commit -m x -- -n",
+        "git commit -F - <<'EOF'\nfeat: don't use --no-verify\nEOF",
+        "cat <<EOF\ngit commit -n -m x\nEOF",
+        "cat <<-EOF\n\tgit commit --no-verify\n\tEOF",
+        'git commit -m "a && b; c"',
+        "git log --grep=--no-verify",
+        "echo don't",
+    ],
+)
+def test_allows_tokenized(command):
+    r = bash(command)
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("command", ['git commit -m "unclosed', "git commit -m it's"])
+def test_unparsable_git_command_fails_closed(command):
+    r = bash(command)
+    assert r.returncode == 2
+    assert "無法解析指令" in r.stderr
 
 
 @pytest.mark.parametrize(
@@ -188,6 +228,9 @@ def bash_in(command, cwd):
         "/usr/bin/git commit -m x",
         '"git" commit -m x',
         "ls && /opt/homebrew/bin/git commit -m x",
+        "sudo -u me git commit -m x",
+        "git commit -F - <<'EOF'\nfeat: don't\nEOF",
+        "(git commit -m x)",
     ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
@@ -204,7 +247,13 @@ def test_allows_commit_on_feature_branch(repo_on, branch):
 
 def test_allows_non_commit_on_main(repo_on):
     cwd = repo_on("main")
-    for command in ("git status", "git switch -c feat/x", "git log -n 3"):
+    for command in (
+        "git status",
+        "git switch -c feat/x",
+        "git log -n 3",
+        'echo "git commit -m x"',
+        "cat <<EOF\ngit commit -m x\nEOF",
+    ):
         assert bash_in(command, cwd).returncode == 0
 
 

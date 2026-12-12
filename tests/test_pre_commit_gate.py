@@ -57,7 +57,18 @@ def test_registered_in_repo_settings():
     assert any("pre_commit_gate.py" in c for c in commands)
 
 
-@pytest.mark.parametrize("command", ["git status", "git push -u origin feat/x", "ls"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git status",
+        "git push -u origin feat/x",
+        "ls",
+        'echo "git commit -m x"',
+        "cat <<EOF\ngit commit -m x\nEOF",
+        "python3 - <<'EOF'\nprint(\"don't git commit\")\nEOF",
+        "ls /x/.git commit",
+    ],
+)
 def test_ignores_non_commit(tmp_path, command):
     # tmp_path 不是 git repo：非 commit 指令不會碰 git
     assert gate(command, tmp_path, verify=FAIL).returncode == 0
@@ -134,6 +145,10 @@ def test_malformed_input_fails_closed(payload):
         "git --namespace foo commit -m x",
         "/usr/bin/git commit -m x",
         '"git" commit -m x',
+        "sudo git commit -m x",
+        "git add a.py && git commit -m x",
+        "git commit -F - <<'EOF'\nfeat: don't\nEOF",
+        'git commit -m "unclosed',  # 無法解析但含 git：照常檢查
     ],
 )
 def test_global_options_still_gated(repo, command):

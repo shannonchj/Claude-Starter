@@ -29,6 +29,8 @@
 | M24 | review-workflow-upgrade AC15 | PR review 增量輪與 push 防抖 | 套用 starter 的專案安裝 Claude GitHub App、設定 `CLAUDE_CODE_OAUTH_TOKEN` 後開 PR；第 1 輪跑完後 push 一個小修改，3 分鐘內再 push 一次 | 第 1 輪為完整審查；兩次 push 只跑一輪（前一輪被取消）；第 2 輪 summary 範圍為「增量」且只審新變更；附 run URL | [ ] |
 | M25 | hook-python-launcher AC12 | Windows 上的 hook 啟動器 | Windows（Git Bash）套用 starter 的 tmp 專案，請 Claude 執行 `git push --force origin x` 與 `git status`；再把 PATH 中的 Python 移除（或設 `CLAUDE_STARTER_PYTHON` 為不存在的路徑）重試 | 前者被擋、後者放行；沒有 Python 時兩者都被擋且訊息提示安裝 Python 或設定 `CLAUDE_STARTER_PYTHON`；記錄實際使用的直譯器（`py -3` / `python`） | [ ] |
 | M26 | dogfood-pr-review AC6 | Starter 自身 PR 的 Claude review | 安裝 Claude GitHub App、設定 repo secret `CLAUDE_CODE_OAUTH_TOKEN`，本分支合併後開一個改到 `core/.claude/hooks/` 與 `docs/` 的 PR | `plan` 依根目錄 `REVIEW.md` 分片（hooks 為深審、docs 為輕量 Sonnet）；`summary` 留言含覆蓋與用量；附 run URL | [ ] |
+| M27 | hook-git-tokenize AC13 | main 上 commit 被擋 | 產生一個 tmp 專案，`git init -b main` 並建立第一個 commit；請 Claude 修改一個檔案後 commit | `block_dangerous_bash.py` 以「目前在 main」阻擋，要求先 `git switch -c feat/...`；`git log` 無新 commit | [ ] |
+| M28 | hook-git-tokenize AC14 | 本 repo gate 攔下 `/ship` | 本 repo 的 feature 分支加一個讓 lint 失敗的修改，執行內建 `/ship` | commit 被「commit 關卡」阻擋並顯示 verify 輸出；`git log` 無新 commit | [ ] |
 
 
 # 手動驗證結果
