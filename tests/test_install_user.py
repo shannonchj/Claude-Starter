@@ -23,6 +23,14 @@ EXISTING = {
 }
 
 
+@pytest.fixture(autouse=True)
+def fake_python_exists(monkeypatch):
+    """測試資料的 Windows 路徑在任何機器上都不存在；只把它們當成存在，其他路徑照實檢查。"""
+    real = iu.interpreter_exists
+    fake = {PY, "D:/py/python.exe"}
+    monkeypatch.setattr(iu, "interpreter_exists", lambda p: p in fake or real(p))
+
+
 @pytest.fixture
 def home(tmp_path):
     h = tmp_path / ".claude"
@@ -174,3 +182,93 @@ def test_missing_workspace_source(home, tmp_path, monkeypatch):
 
 def test_missing_workspace(home, tmp_path, fake_workspace_src):
     assert run(home, "--workspace", str(tmp_path / "nope")) == 1
+
+
+# ---- 直譯器路徑（user-python-path）----
+
+
+def fake_python(tmp_path, rel):
+    exe = tmp_path / rel
+    write(exe, "")
+    return str(exe)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/home/u/.local/share/uv/python/cpython-3.12-linux/bin/python3",
+        "C:\\Users\\me\\AppData\\Roaming\\uv\\python\\cpython-3.12\\python.exe",
+        "/p/.venv/bin/python",
+        "/p/venv/bin/python",
+        "/home/u/.cache/pypoetry/virtualenvs/x/bin/python",
+        "/home/u/.pyenv/versions/3.12.1/bin/python",
+        "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12",
+    ],
+)
+def test_unstable_python_detected(path):
+    assert iu.unstable_python_reason(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/usr/bin/python3",
+        "/opt/homebrew/bin/python3",
+        "C:/Windows/py.exe",
+        "C:/Python313/python.exe",
+        "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3",
+    ],
+)
+def test_stable_python_not_flagged(path):
+    assert iu.unstable_python_reason(path) is None
+
+
+def test_explicit_unstable_python_allowed_with_warning(home, tmp_path, capsys):
+    exe = fake_python(tmp_path, "x/uv/python/cpython-3.12/bin/python3")
+    assert iu.main(["install", "--yes", "--claude-home", str(home), "--python", exe]) == 0
+    assert "警告" in capsys.readouterr().err
+    assert iu.posix(exe) in json.dumps(settings(home))
+
+
+def test_default_unstable_python_with_yes_writes_nothing(home, tmp_path, monkeypatch, capsys):
+    exe = fake_python(tmp_path, "p/.venv/bin/python")
+    monkeypatch.setattr(iu, "default_python", lambda: exe)
+    before = sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
+    assert iu.main(["install", "--yes", "--claude-home", str(home)]) == 1
+    assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
+    err = capsys.readouterr().err
+    assert "警告" in err and "py -3" in err
+
+
+def test_default_unstable_python_declined(home, tmp_path, monkeypatch):
+    exe = fake_python(tmp_path, "p/.venv/bin/python")
+    monkeypatch.setattr(iu, "default_python", lambda: exe)
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+    before = (home / "settings.json").read_text(encoding="utf-8")
+    assert iu.main(["install", "--claude-home", str(home)]) == 1
+    assert (home / "settings.json").read_text(encoding="utf-8") == before
+    assert not (home / iu.STATE_FILE).exists()
+
+
+def test_default_unstable_python_diff_only_warns(home, tmp_path, monkeypatch, capsys):
+    exe = fake_python(tmp_path, "p/.venv/bin/python")
+    monkeypatch.setattr(iu, "default_python", lambda: exe)
+    iu.main(["diff", "--claude-home", str(home)])
+    assert "警告" in capsys.readouterr().err
+
+
+def test_missing_python_rejected(home, tmp_path, capsys):
+    before = sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
+    missing = str(tmp_path / "nope" / "python3")
+    assert iu.main(["install", "--yes", "--claude-home", str(home), "--python", missing]) == 1
+    assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
+    assert "直譯器不存在" in capsys.readouterr().err
+
+
+def test_drift_reports_missing_python(home, tmp_path):
+    exe = fake_python(tmp_path, "bin/python3")
+    assert iu.main(["install", "--yes", "--claude-home", str(home), "--python", exe]) == 0
+    assert iu.drift(home) == []
+    (tmp_path / "bin" / "python3").unlink()
+    changes = iu.drift(home)
+    assert any(iu.posix(exe) in c and "直譯器不存在" in c for c in changes), changes

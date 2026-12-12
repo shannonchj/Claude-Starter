@@ -145,7 +145,7 @@ py -3 scripts/install_user.py install                           # 逐一確認�
 py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比對 Workspace 資料夾層
 ```
 
-用系統 Python 執行：hook 指令會寫入這個直譯器的絕對路徑（不經過 sh，Windows 原生可用）。`settings.json` 只合併 `permissions.deny` 與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`verify.py` 會檢查已部署的檔案是否漂移。
+請用系統 Python 執行（`py -3` 或 `/usr/bin/python3`），不要用 `uv run`：hook 指令會寫入這個直譯器的絕對路徑（不經過 sh，Windows 原生可用），直譯器路徑消失時全域 guard 會靜默失效。直譯器不存在時 install 會拒絕；位於 uv 管理的 Python、venv、pyenv、Homebrew Cellar 時會警告（`--yes` 時不寫入，用 `--python` 明確指定則只警告）；已部署的直譯器消失時 `verify.py` 的 user-drift 會發出警告。`settings.json` 只合併 `permissions.deny` 與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`verify.py` 會檢查已部署的檔案是否漂移。
 
 **Windows 需求**：專案層的 hooks 透過 `sh` 啟動，需要 Git for Windows。
 
