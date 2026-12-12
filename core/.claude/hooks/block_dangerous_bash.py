@@ -41,19 +41,14 @@ PROTECTED_BRANCHES = ("main", "master")
 
 SEPARATOR_CHARS = ";&|()\n`"
 # heredoc 開頭：<<WORD、<<-WORD、<<'WORD'、<<"WORD"；不含 here-string <<<
-HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)\s*(['"]?)([A-Za-z0-9_]+)\2""")
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-# 放在指令前、後面接真正指令的前綴；值為會吃下一個 token 的選項
-PREFIX_COMMANDS = {
-    "sudo": {"-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D"},
-    "env": {"-u", "-C", "-S"},
-    "command": set(),
-    "nohup": set(),
-    "time": set(),
-    "exec": {"-a"},
-    "nice": {"-n"},
-}
-SHELL_KEYWORDS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until"}
+HEREDOC = re.compile(r"""<<(?!<)(-?)[ \t]*(['"]?)([A-Za-z0-9_]+)\2""")
+# 指向 fd 的 redirect（2>&1、>&2、>&-、0<&3）沒有作用對象，直接移除；&> / &>> 改成 > / >>。
+# 否則其中的 & 會被當成指令分界，把後面的參數切到另一個指令
+FD_REDIRECT = re.compile(r"\d*[<>]&(?:\d+-?|-)")
+BOTH_REDIRECT = re.compile(r"&(>>?)")
+# 會把字串參數當成命令執行的 shell
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+MAX_DEPTH = 5
 # git 全域選項中會吃下一個 token 當值的；切換 repo 的另外標記
 GIT_VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 GIT_REPO_OPTS = {"-C", "--git-dir", "--work-tree"}
@@ -80,7 +75,7 @@ NO_VERIFY_MIN_ABBREV = len("--no-ver")  # 更短會與 --no-verbose 等混淆，
 
 
 class UnparsableCommand(ValueError):
-    """命令無法用 shlex 切 token（例如引號未配對）。"""
+    """命令無法用 shlex 切 token（例如引號未配對），或巢狀過深。"""
 
 
 class GitCall(NamedTuple):
@@ -89,25 +84,53 @@ class GitCall(NamedTuple):
     switches_repo: bool
 
 
-def strip_heredocs(command):
-    """移除 heredoc 本文（保留 <<WORD 所在的那一行）。"""
-    lines = command.split("\n")
-    out = []
-    pending = []  # (word, allow_tab_indent)
-    for line in lines:
-        if pending:
-            word, dash = pending[0]
-            if (line.lstrip("\t") if dash else line) == word:
-                pending.pop(0)
-            continue
-        out.append(line)
-        pending = [(m.group(3), m.group(1) == "-") for m in HEREDOC.finditer(line)]
-    return "\n".join(out)
+def strip_heredocs(text):
+    """移除 heredoc 本文。逐字元追蹤引號，只有引號外的 << 才算 heredoc。"""
+    out, pending, quote = [], [], None
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if quote == "'":
+            quote = None if ch == "'" else quote
+            out.append(ch)
+            i += 1
+        elif ch == "\\" and i + 1 < n:
+            out.append(text[i : i + 2])
+            i += 2
+        elif quote == '"':
+            quote = None if ch == '"' else quote
+            out.append(ch)
+            i += 1
+        elif ch in "'\"":
+            quote = ch
+            out.append(ch)
+            i += 1
+        elif ch == "\n" and pending:
+            out.append(ch)
+            i += 1
+            for word, dash in pending:  # 依序跳過每個 heredoc 的本文
+                while i < n:
+                    j = text.find("\n", i)
+                    line, i = (text[i:], n) if j < 0 else (text[i:j], j + 1)
+                    if (line.lstrip("\t") if dash else line) == word:
+                        break
+            pending = []
+        else:
+            m = HEREDOC.match(text, i) if ch == "<" and text[i - 1 : i] != "<" else None
+            if m:
+                pending.append((m.group(3), m.group(1) == "-"))
+                out.append(m.group(0))
+                i = m.end()
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out)
 
 
 def split_commands(command):
     """切成單一指令的 token 串列。引號未配對時丟出 UnparsableCommand。"""
     text = strip_heredocs(command.replace("\\\n", ""))
+    text = BOTH_REDIRECT.sub(r" \1", FD_REDIRECT.sub(" ", text))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATOR_CHARS)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -129,26 +152,24 @@ def split_commands(command):
     return commands
 
 
-def skip_prefixes(argv):
-    """跳過 VAR=value、sudo / env 等前綴與 shell 關鍵字，回傳真正指令開始的位置。"""
-    i = 0
+def basename(token):
+    name = os.path.basename(token).lower()
+    return name.removesuffix(".exe")
+
+
+def shell_script(argv):
+    """argv[0] 是 shell；有 -c（可與其他短選項合寫，如 -lc）時回傳要執行的字串。"""
+    i, has_c = 1, False
     while i < len(argv):
         token = argv[i]
-        if ASSIGNMENT.match(token) or token in SHELL_KEYWORDS:
+        if token in ("-o", "+o"):
+            i += 2
+        elif token[:1] in "-+" and len(token) > 1 and token != "--":
+            has_c = has_c or (not token.startswith("--") and "c" in token)
             i += 1
-        elif token in PREFIX_COMMANDS:
-            value_opts = PREFIX_COMMANDS[token]
-            i += 1
-            while i < len(argv) and (argv[i].startswith("-") or ASSIGNMENT.match(argv[i])):
-                i += 2 if argv[i] in value_opts else 1
         else:
             break
-    return i
-
-
-def is_git(token):
-    name = os.path.basename(token).lower()
-    return name in ("git", "git.exe")
+    return argv[i] if has_c and i < len(argv) else None
 
 
 def parse_git(argv):
@@ -165,13 +186,27 @@ def parse_git(argv):
     return GitCall(argv[i], argv[i + 1 :], switches_repo)
 
 
-def git_invocations(command):
-    """回傳命令中每個 git 呼叫。引號未配對時丟出 UnparsableCommand。"""
+def git_invocations(command, depth=0):
+    """回傳命令中每個 git 呼叫。引號未配對或巢狀過深時丟出 UnparsableCommand。
+
+    不只看指令開頭：單一指令中任何 basename 是 git 的 token 都當成 git 呼叫的起點，
+    所以 sudo、timeout、xargs 等前綴不必逐一列舉（代價是 `echo git commit -n` 這種未加引號的
+    文字也會被當成 git 呼叫，只會多擋）。`sh -c '...'`、`eval ...` 的字串參數遞迴解析。
+    """
+    if depth > MAX_DEPTH:
+        raise UnparsableCommand("巢狀 shell / eval 過深")
     calls = []
     for argv in split_commands(command):
-        start = skip_prefixes(argv)
-        if start < len(argv) and is_git(argv[start]):
-            calls.append(parse_git(argv[start:]))
+        for i, token in enumerate(argv):
+            name = basename(token)
+            if name == "git":
+                calls.append(parse_git(argv[i:]))
+            elif name in SHELLS:
+                script = shell_script(argv[i:])
+                if script is not None:
+                    calls.extend(git_invocations(script, depth + 1))
+            elif name == "eval":
+                calls.extend(git_invocations(" ".join(argv[i + 1 :]), depth + 1))
     return calls
 
 

@@ -4,6 +4,7 @@
 """
 
 import importlib.util
+import shlex
 
 import pytest
 from conftest import REPO
@@ -68,9 +69,78 @@ def test_parse_git(command, expected):
         "ls & git commit",
         "ls\ngit commit",
         "git \\\ncommit",
+        # 任意前綴：不必逐一列舉
+        "timeout 5 git commit",
+        "timeout -s KILL 5 git commit",
+        "xargs git commit",
+        "xargs -I{} git commit",
+        "setsid git commit",
+        "ionice -c 3 git commit",
+        "builtin git commit",
+        # 字串參數當命令執行
+        'bash -c "git commit"',
+        "sh -lc 'git commit'",
+        "bash -o pipefail -c 'ls && git commit'",
+        "/bin/zsh -ec 'git commit'",
+        "eval git commit",
+        "eval 'git commit'",
+        "bash -c \"sh -c 'git commit'\"",
+        "xargs sh -c 'git commit'",
     ],
 )
 def test_finds_commit_after_prefixes_and_separators(command):
+    assert "commit" in [c[0] for c in calls(command)]
+
+
+def test_unquoted_mention_is_over_blocked():
+    """任何位置的 git token 都算呼叫：未加引號的 `echo git commit` 也算（只會多擋）。"""
+    assert "commit" in [c[0] for c in calls("echo git commit")]
+
+
+def test_deep_nesting_raises():
+    command = "git commit"
+    for _ in range(hook.MAX_DEPTH + 1):
+        command = "bash -c " + shlex.quote(command)
+    with pytest.raises(hook.UnparsableCommand):
+        hook.git_invocations(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash script.sh",
+        "bash -x script.sh",
+        "sh -c",
+    ],
+)
+def test_shell_without_c_string_is_not_parsed(command):
+    assert calls(command) == []
+
+
+@pytest.mark.parametrize(
+    "command, args",
+    [
+        ("git commit -m x 2>&1 --no-verify", ["-m", "x", "--no-verify"]),
+        ("git commit -m x >&2 -n", ["-m", "x", "-n"]),
+        ("git commit -m x 2>&- -n", ["-m", "x", "-n"]),
+        ("git commit -m x &>/dev/null -n", ["-m", "x", ">/dev/null", "-n"]),
+        ("git commit -m x &>> log -n", ["-m", "x", ">>", "log", "-n"]),
+    ],
+)
+def test_redirects_do_not_split_command(command, args):
+    assert calls(command) == [("commit", args, False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "<<X"\ngit commit\nX',
+        "echo '<<X'\ngit commit\nX",
+        'echo "a\n<<X"\ngit commit\nX',
+        "echo \\<<X\ngit commit\nX",
+    ],
+)
+def test_quoted_heredoc_marker_does_not_hide_commands(command):
     assert "commit" in [c[0] for c in calls(command)]
 
 
@@ -78,7 +148,6 @@ def test_finds_commit_after_prefixes_and_separators(command):
     "command",
     [
         'echo "git commit"',
-        "echo git commit",
         "ls /x/.git commit",
         "cat <<EOF\ngit commit\nEOF",
         "cat <<'EOF'\ngit commit\nEOF",

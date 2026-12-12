@@ -149,6 +149,9 @@ def test_malformed_input_fails_closed(payload):
         "git add a.py && git commit -m x",
         "git commit -F - <<'EOF'\nfeat: don't\nEOF",
         'git commit -m "unclosed',  # 無法解析但含 git：照常檢查
+        "timeout 600 git commit -m x",
+        "bash -c 'git commit -m x'",
+        "git commit -m x 2>&1 | tail -3",
     ],
 )
 def test_global_options_still_gated(repo, command):

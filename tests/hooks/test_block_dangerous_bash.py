@@ -83,6 +83,15 @@ def test_blocks(command):
         "cat <<EOF\nhello\nEOF\ngit commit --no-verify -m x",
         "git commit -m x#y --no-verify",
         "{ git commit -n -m x; }",
+        # PR #13 第 4 輪：非開頭位置、字串參數、引號內的 <<、redirect
+        "timeout 5 git commit -n -m x",
+        "xargs git commit --no-verify",
+        'bash -c "git commit -n -m x"',
+        "sh -lc 'git push --no-verify origin feat/x'",
+        "eval git commit -n -m x",
+        'echo "<<X"\ngit commit --no-verify -m x\nX',
+        "git commit -m x 2>&1 --no-verify",
+        "git commit -m x &>/dev/null -n",
     ],
 )
 def test_blocks_variants(command):
@@ -231,6 +240,9 @@ def bash_in(command, cwd):
         "sudo -u me git commit -m x",
         "git commit -F - <<'EOF'\nfeat: don't\nEOF",
         "(git commit -m x)",
+        "timeout 60 git commit -m x",
+        "bash -c 'git commit -m x'",
+        "git commit -m x 2>&1 | tail -3",
     ],
 )
 def test_blocks_commit_on_protected_branch(repo_on, branch, command):
