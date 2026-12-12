@@ -118,15 +118,12 @@ def test_blocks_variants(command):
         'git commit -m "skip --no-verify"',
         "git commit -mn",
         "git commit -m x -- -n",
-        "git commit -F - <<'EOF'\nfeat: don't use --no-verify\nEOF",
-        "cat <<EOF\ngit commit -n -m x\nEOF",
-        "cat <<-EOF\n\tgit commit --no-verify\n\tEOF",
         'git commit -m "a && b; c"',
         "git log --grep=--no-verify",
         "echo don't",
+        "git commit -F - <<'EOF'\nfeat: don't break things\nEOF",
+        "gh pr create --title t --body \"$(cat <<'EOF'\n- it's fine\nEOF\n)\"",
         "git -c core.hooksPath=/dev/null fetch origin main",
-        "gh pr create --title t --body \"$(cat <<'EOF'\nnever run git commit --no-verify\nEOF\n)\"",
-        "git commit -m \"$(cat <<'EOF'\nfix: git commit -n handling, don't skip\nEOF\n)\"",
     ],
 )
 def test_allows_tokenized(command):
@@ -134,11 +131,18 @@ def test_allows_tokenized(command):
     assert r.returncode == 0, r.stderr
 
 
-@pytest.mark.parametrize("command", ['git commit -m "unclosed', "git commit -m it's"])
-def test_unparsable_git_command_fails_closed(command):
-    r = bash(command)
-    assert r.returncode == 2
-    assert "無法解析指令" in r.stderr
+@pytest.mark.parametrize(
+    "command, code",
+    [
+        ('git commit -m "unclosed', 0),
+        ("git commit -m it's", 0),
+        ("git commit -m it's -n", 2),
+        ("g'i't commit --no-verify -m 'x", 2),
+    ],
+)
+def test_unparsable_command_uses_fallback(command, code):
+    """shlex 無法解析時改用備援切詞（去掉引號後切詞），只會看到更多 git 呼叫。"""
+    assert bash(command).returncode == code
 
 
 @pytest.mark.parametrize(
@@ -281,7 +285,6 @@ def test_allows_non_commit_on_main(repo_on):
         "git status",
         "git switch -c feat/x",
         "git log -n 3",
-        "cat <<EOF\ngit commit -m x\nEOF",
     ):
         assert bash_in(command, cwd).returncode == 0
 
@@ -382,10 +385,10 @@ def test_blocks_alias_defined_in_command(command):
     ],
 )
 def test_strings_mentioning_skip_hooks_are_over_blocked(command):
-    """字串提到跳過 hooks 的 git 指令就擋（多擋），訊息提示改用 heredoc。"""
+    """字串提到跳過 hooks 的 git 指令就擋（多擋），訊息提示把 commit 訊息寫進檔案。"""
     r = bash(command)
     assert r.returncode == 2
-    assert "heredoc" in r.stderr
+    assert "git commit -F" in r.stderr
 
 
 @pytest.mark.parametrize(
@@ -413,10 +416,28 @@ def test_blocks_self_audit_bypasses(command):
         "git -c user.name=x -c commit.gpgsign=false commit -m x",
         "GIT_EDITOR=true git rebase --continue",
         "GIT_AUTHOR_NAME=x git commit -m x",
-        "git commit -F - <<'EOF'\nfeat: don't use --no-verify\nEOF",
-        "uv run python - <<'EOF'\nprint('git commit -n')\nEOF",
+        "git commit -F - <<'EOF'\nfeat: don't break things\nEOF",
     ],
 )
 def test_allows_safe_config_and_heredoc_flows(command):
     r = bash(command)
     assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # PR #13 第 7 輪：heredoc 本文會被展開或執行，不移除
+        "cat <<EOF\n$(git commit -n -m x)\nEOF",
+        "cat <<EOF\n`git commit -n -m x`\nEOF",
+        "git status && cat <<EOF\n$(git commit -n -m x)\nEOF",
+        "bash <<'EOF'\ngit commit -n -m x\nEOF",
+        "sh <<'EOF'\nit's\ngit commit --no-verify -m x\nEOF",
+        "git commit -F - <<'EOF'\nfeat: don't use --no-verify\nEOF",  # 多擋
+        "bash <<<'git commit -n -m x'",
+        'bash <<< "git commit --no-verify -m x"',
+        "git commit -m x > log -n",
+    ],
+)
+def test_blocks_heredoc_and_here_string_bodies(command):
+    assert bash(command).returncode == 2

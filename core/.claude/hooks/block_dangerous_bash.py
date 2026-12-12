@@ -40,13 +40,6 @@ PROTECTED_BRANCHES = ("main", "master")
 # ---------------------------------------------------------------- git 指令解析
 
 SEPARATOR_CHARS = ";&|()\n`"
-# heredoc 開頭：<<WORD、<<-WORD、<<'WORD'、<<"WORD"；分隔字後面只能接空白再接換行、結尾或 ; & | < >。
-# 其他寫法（<<E"O"F、<<\EOF、算術的 1<<X)）不當成 heredoc：不移除本文只會多擋
-HEREDOC = re.compile(
-    r"""<<(-?)[ \t]*(?:'([A-Za-z0-9_]+)'|"([A-Za-z0-9_]+)"|([A-Za-z0-9_]+))(?=[ \t]*(?:\n|$|[;&|<>]))"""
-)
-# 出現這些之後不再認 heredoc：雙引號、反引號可能包住 $( ) 形成巢狀引號，(( 與 $[ 是算術
-NESTING = ('"', "`", "((", "$[")
 # 指向 fd 的 redirect（2>&1、>&2、>&-、0<&3）沒有作用對象，直接移除；&> / &>> 改成 > / >>。
 # 否則其中的 & 會被當成指令分界，把後面的參數切到另一個指令
 FD_REDIRECT = re.compile(r"\d*[<>]&(?:\d+-?|-)")
@@ -111,80 +104,10 @@ class GitCall(NamedTuple):
     config: tuple = ()  # -c / --config-env 的 key=value，以及 env:GIT_*=value
 
 
-def strip_heredocs(text):
-    """移除 heredoc 本文。只在確定是 heredoc 時移除；不確定就保留（多擋），不會藏住後面的指令。
-
-    確定的條件：<< 在引號外（含 $'...'）、不在註解裡、前面沒有 NESTING 中的巢狀結構、
-    分隔字符合 HEREDOC，而且每個 heredoc 都找得到結束行。
-    """
-    out, pending = [], []
-    quote = None  # "'"、'"'、"$'"
-    comment = nested = False
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "\n" and quote is None:
-            out.append(ch)
-            i += 1
-            comment = False
-            if pending:
-                body_start = i
-                for word, dash in pending:
-                    found = False
-                    while i < n:
-                        j = text.find("\n", i)
-                        line, i = (text[i:], n) if j < 0 else (text[i:j], j + 1)
-                        if (line.lstrip("\t") if dash else line) == word:
-                            found = True
-                            break
-                    if not found:  # 沒有結束行：不確定，保留其餘全文
-                        out.append(text[body_start:])
-                        return "".join(out)
-                pending = []
-            continue
-        if comment:
-            out.append(ch)
-            i += 1
-            continue
-        if quote in ("$'", '"') and ch == "\\" and i + 1 < n:
-            out.append(text[i : i + 2])
-            i += 2
-            continue
-        if quote is not None:
-            if (quote == '"' and ch == '"') or (quote in ("'", "$'") and ch == "'"):
-                quote = None
-            out.append(ch)
-            i += 1
-            continue
-        # 以下在引號外
-        if ch == "\\" and i + 1 < n:
-            out.append(text[i : i + 2])
-            i += 2
-            continue
-        if text.startswith(NESTING, i):
-            nested = True
-        if ch == "#" and (i == 0 or text[i - 1] in " \t;&|()<>"):
-            comment = True
-        elif ch == "'":
-            quote = "$'" if text[i - 1 : i] == "$" else "'"
-        elif ch == '"':
-            quote = '"'
-        elif ch == "<" and not nested and text[i - 1 : i] != "<":
-            m = HEREDOC.match(text, i)
-            if m:
-                word = m.group(2) or m.group(3) or m.group(4)
-                pending.append((word, m.group(1) == "-"))
-                out.append(m.group(0))
-                i = m.end()
-                continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
 def split_commands(command):
     """切成單一指令的 token 串列。引號未配對時丟出 UnparsableCommand。"""
-    text = strip_heredocs(command.replace("\\\n", ""))
+    # heredoc 本文不移除：<<EOF 的本文會展開 $(...)，<<'EOF' 的本文也可能被 bash 等接收端執行
+    text = command.replace("\\\n", "")
     text = BOTH_REDIRECT.sub(r" \1", FD_REDIRECT.sub(" ", text))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATOR_CHARS)
     lexer.whitespace = " \t\r"
@@ -207,8 +130,22 @@ def split_commands(command):
     return commands
 
 
+FALLBACK_SPLIT = re.compile(r"[\s;&|()`<>]+")
+
+
+def fallback_commands(command):
+    """shlex 無法解析時（例如 heredoc 本文的 don't）的備援切詞：去掉所有引號與反斜線，
+    以空白與分界字元切詞，整段當成一個指令。只會比 shlex 看到更多 git 呼叫，不會更少。"""
+    tokens = [t for t in FALLBACK_SPLIT.split(QUOTING.sub("", command)) if t]
+    return [tokens] if tokens else []
+
+
+REDIRECT_PREFIX = re.compile(r"^[0-9]*[<>&]+")
+
+
 def basename(token):
-    name = os.path.basename(token).lower()
+    """token 的檔名（小寫、去掉 .exe）。先去掉開頭的重導向符號：shlex 會把 <<<git 黏成同一個 token。"""
+    name = os.path.basename(REDIRECT_PREFIX.sub("", token)).lower()
     return name.removesuffix(".exe")
 
 
@@ -268,7 +205,7 @@ def should_recurse(token):
 
 
 def git_invocations(command, depth=0, env=()):
-    """回傳命令中每個 git 呼叫。引號未配對或巢狀過深時丟出 UnparsableCommand。
+    """回傳命令中每個 git 呼叫。巢狀過深時丟出 UnparsableCommand；shlex 無法解析時改用備援切詞。
 
     - 單一指令中任何位置 basename 是 git 的 token 都當成 git 呼叫的起點，前綴不必列舉
     - 任何指令的參數字串（should_recurse 為真者）一律遞迴解析，沒有例外清單
@@ -276,7 +213,10 @@ def git_invocations(command, depth=0, env=()):
     """
     if depth > MAX_DEPTH:
         raise UnparsableCommand("巢狀字串過深")
-    commands = split_commands(command)
+    try:
+        commands = split_commands(command)
+    except UnparsableCommand:
+        commands = fallback_commands(command)
     env = tuple(env) + tuple(
         "env:" + token
         for argv in commands
@@ -424,8 +364,7 @@ def main():
     except UnparsableCommand as exc:
         if GIT_WORD.search(QUOTING.sub("", command)):
             block(
-                f"無法解析指令（{exc}），無法確認 git 指令是否安全。"
-                "請確認引號成對，多行 commit 訊息改用 heredoc 或 `git commit -F <檔案>`",
+                f"無法解析指令（{exc}），無法確認 git 指令是否安全。請拆成較簡單的指令",
                 command,
             )
         calls = []
@@ -437,7 +376,7 @@ def main():
     if any(skips_hooks(c) for c in calls):
         block(
             "禁止 --no-verify / git commit -n / -c core.hooksPath 跳過 git hooks；請修正 hook 回報的問題。"
-            "若只是 commit 訊息或字串提到這些文字，請改用 heredoc（git commit -F - <<'EOF'）",
+            "若只是 commit 訊息提到這些文字，請用 Write 工具把訊息寫進檔案，再 `git commit -F <檔案>`",
             command,
         )
     if any(unverifiable_config(c) for c in calls):

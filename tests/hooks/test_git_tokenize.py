@@ -144,26 +144,13 @@ def test_quoted_heredoc_marker_does_not_hide_commands(command):
     assert "commit" in [c[0] for c in calls(command)]
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "ls /x/.git commit",
-        "cat <<EOF\ngit commit\nEOF",
-        "cat <<'EOF'\ngit commit\nEOF",
-        'cat <<"EOF"\ngit commit\nEOF',
-        "cat <<-EOF\n\tgit commit\n\tEOF",
-        "cat <<A <<B\ngit commit\nA\ngit commit\nB",
-        "grep x <<<'git commit'",
-    ],
-)
-def test_no_commit_in_strings_or_heredocs(command):
-    assert "commit" not in [c[0] for c in calls(command)]
+def test_dot_git_path_is_not_git():
+    assert "commit" not in [c[0] for c in calls("ls /x/.git commit")]
 
 
-def test_heredoc_body_with_apostrophe_parses():
-    assert calls("git commit -F - <<'EOF'\nfeat: don't\nEOF\n") == [
-        ("commit", ["-F", "-", "<<EOF"], False)
-    ]
+def test_heredoc_body_with_apostrophe_uses_fallback():
+    """heredoc 本文不移除；don't 讓 shlex 失敗時改用備援切詞，不丟出例外。"""
+    assert "commit" in [c[0] for c in calls("git commit -F - <<'EOF'\nfeat: don't\nEOF\n")]
 
 
 def test_commands_after_heredoc_are_seen():
@@ -181,10 +168,11 @@ def test_hash_is_not_a_comment():
     ]
 
 
-@pytest.mark.parametrize("command", ['git commit -m "x', "git commit -m it's", "git commit \\"])
-def test_unparsable_raises(command):
-    with pytest.raises(hook.UnparsableCommand):
-        hook.git_invocations(command)
+@pytest.mark.parametrize(
+    "command", ['git commit -m "x -n', "git commit -m it's -n", "git commit -n \\"]
+)
+def test_unparsable_uses_fallback(command):
+    assert any(hook.skips_hooks(c) for c in hook.git_invocations(command))
 
 
 @pytest.mark.parametrize(
@@ -351,31 +339,31 @@ def test_uncertain_heredoc_does_not_hide_commands(command):
     assert "commit" in [c[0] for c in calls(command)]
 
 
-def test_ansi_c_quote_hiding_heredoc_marker_fails_closed():
-    """$'\\'' 內的跳脫引號：<<X 在引號內，不當 heredoc；shlex 無法解析時丟出例外（hook 阻擋）。"""
-    with pytest.raises(hook.UnparsableCommand):
-        hook.git_invocations("echo $'\\' <<X'\ngit commit -n\nX")
+def test_ansi_c_quote_falls_back():
+    assert any(
+        hook.skips_hooks(c) for c in hook.git_invocations("echo $'\\\\' <<X'\ngit commit -n\nX")
+    )
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        "git commit -F - <<'EOF'\nmsg\nEOF",
         "cat <<EOF > out.txt\ngit commit\nEOF",
-        "cat <<EOF | grep x\ngit commit\nEOF",
+        "cat <<'EOF' | grep x\ngit commit\nEOF",
         "python3 - <<'PY'\nprint(\"don't git commit\")\nPY",
         "cat <<-EOF\n\tgit commit\n\tEOF",
+        "cat <<A <<B\ngit commit\nA\ngit commit\nB",
+        "bash <<<'git commit'",
+        "grep x <<<'git commit'",
     ],
 )
-def test_certain_heredoc_body_is_removed(command):
-    expected = 1 if command.startswith("git ") else 0
-    assert [c[0] for c in calls(command)].count("commit") == expected
+def test_heredoc_and_here_string_bodies_are_parsed(command):
+    """不判斷 heredoc / here-string 的本文會不會被執行：一律解析（多擋）。"""
+    assert "commit" in [c[0] for c in calls(command)]
 
 
-def test_quote_inside_comment_fails_closed():
-    """註解裡的 << 不當 heredoc；shlex 不處理註解，`it's` 讓它無法解析（hook 阻擋）。"""
-    with pytest.raises(hook.UnparsableCommand):
-        hook.git_invocations("ls #it's <<X\ngit commit\nX")
+def test_quote_inside_comment_falls_back():
+    assert "commit" in [c[0] for c in calls("ls #it's <<X\ngit commit\nX")]
 
 
 @pytest.mark.parametrize(
