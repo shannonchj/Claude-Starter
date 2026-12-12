@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """把 user/ 的全域設定（與選用的 workspace 資料夾設定）部署到本機。user/ 是唯一來源。
 
-用法（建議用系統 Python 執行，hook 指令會寫入這個直譯器的絕對路徑）：
+用法（用系統 Python 執行，不要用 `uv run`；hook 指令會寫入這個直譯器的絕對路徑）：
     py -3 scripts/install_user.py diff [--workspace <Workspace 路徑>]
     py -3 scripts/install_user.py install [--workspace <Workspace 路徑>] [--yes]
+    /usr/bin/python3 scripts/install_user.py install ...   # macOS / Linux
+
+直譯器路徑之後消失時，hook 會以非 0、非 2 的 code 結束，Claude Code 當成放行，全域 guard 會靜默失效：
+- 直譯器不存在 → install 拒絕（exit 1）
+- 直譯器在 uv 管理的 Python、venv、pyenv、Homebrew Cellar 等可能被移除的位置，且不是用 --python 指定
+  → 警告；沒有 --yes 時詢問是否繼續，有 --yes 時 exit 1 不寫入。用 --python 明確指定時只警告
+- 部署紀錄的直譯器不存在時，drift（verify.py 的 user-drift）會列出警告
 
 部署內容：
     user/CLAUDE.md        → <claude_home>/CLAUDE.md
@@ -49,6 +56,30 @@ def default_python() -> str:
     if sys.prefix != sys.base_prefix:
         return getattr(sys, "_base_executable", sys.executable)
     return sys.executable
+
+
+# 這些位置的直譯器可能隨 `uv python uninstall`、刪除 venv、pyenv / Homebrew 升級而消失
+UNSTABLE_PYTHON_PARTS = {
+    "/uv/python/": "uv 管理的 Python（uv python uninstall 或升級後會消失）",
+    "/.venv/": "虛擬環境（刪除 .venv 後會消失）",
+    "/venv/": "虛擬環境（刪除 venv 後會消失）",
+    "/virtualenvs/": "虛擬環境（刪除後會消失）",
+    "/.pyenv/versions/": "pyenv 的版本目錄（移除該版本後會消失）",
+    "/cellar/python": "Homebrew Cellar 的版本目錄（brew upgrade 後會消失）",
+}
+
+
+def unstable_python_reason(path) -> "str | None":
+    """直譯器路徑可能在之後消失時回傳原因，否則回傳 None。"""
+    normalized = "/" + posix(path).lower().lstrip("/")
+    for part, reason in UNSTABLE_PYTHON_PARTS.items():
+        if part in normalized:
+            return reason
+    return None
+
+
+def interpreter_exists(path) -> bool:
+    return Path(path).is_file()
 
 
 def posix(path) -> str:
@@ -199,10 +230,11 @@ def drift(home=None):
     workspace = state.get("workspace")
     if workspace and not Path(workspace).is_dir():
         workspace = None
-    return [
-        posix(t)
-        for t, _, _ in planned_changes(state.get("python", default_python()), home, workspace)
-    ]
+    python = state.get("python", default_python())
+    changes = [posix(t) for t, _, _ in planned_changes(python, home, workspace)]
+    if not interpreter_exists(python):
+        changes.append(f"{posix(python)}（直譯器不存在，全域 guard 已失效）")
+    return changes
 
 
 def use_utf8_stdio():
@@ -211,6 +243,32 @@ def use_utf8_stdio():
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+
+
+def check_python(python: str, explicit: bool, action: str, assume_yes: bool) -> bool:
+    """回傳是否繼續。直譯器不存在時 install 一律拒絕；路徑不穩定時依 explicit / --yes 決定。"""
+    if not interpreter_exists(python):
+        print(
+            f"直譯器不存在：{posix(python)}。寫入後全域 guard 會靜默失效；"
+            "請用 --python 指定存在的 Python 絕對路徑",
+            file=sys.stderr,
+        )
+        return action != "install"
+    reason = unstable_python_reason(python)
+    if reason is None:
+        return True
+    print(
+        f"警告：hook 會使用 {posix(python)}，它位於{reason}。直譯器消失時全域 guard 會靜默失效。\n"
+        "建議改用系統 Python 執行：`py -3 scripts/install_user.py install`、"
+        "`/usr/bin/python3 scripts/install_user.py install`，或用 --python 指定穩定的路徑",
+        file=sys.stderr,
+    )
+    if explicit or action != "install":
+        return True
+    if assume_yes:
+        print("未用 --python 明確指定，--yes 模式下不寫入任何檔案", file=sys.stderr)
+        return False
+    return confirm("仍要使用這個直譯器繼續？")
 
 
 def main(argv=None) -> int:
@@ -235,6 +293,10 @@ def main(argv=None) -> int:
         return 1
 
     print(f"claude_home：{home}\nPython：{posix(python)}")
+    if not check_python(
+        python, explicit=bool(args.python), action=args.action, assume_yes=args.yes
+    ):
+        return 1
     if workspace:
         print(f"workspace：{Path(workspace).resolve()}")
     changes = planned_changes(python, home, workspace)
