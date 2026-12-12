@@ -6,7 +6,7 @@
 
 1. 只有可獨立完成、且結果可整合的任務才平行；彼此依賴的任務依序執行。
 2. 不讓多個 agent 同時修改相同檔案；寫入型 agent 一次只派一個負責一組檔案。
-3. 唯讀的研究與審查可以平行（例如 code-reviewer 與 security-reviewer、多個分片的 code-reviewer）。
+3. 唯讀的研究與審查可以平行（例如 code-reviewer 與 security-reviewer、多個分片的 code-reviewer）。有 Bash 的唯讀 agent 只受提示詞約束，限制見 [安全模型「Subagent 的唯讀限制」](../security/security-model.md#subagent-的唯讀限制)。
 4. test-writer 與實作涉及同一檔案時，先分工或依序執行（例如 TDD：test-writer 先寫失敗測試，實作再讓它通過）。
 5. 主對話負責整合與最終決策；agent 的推薦不等於決定，重大選擇仍需使用者確認。
 6. 回報需包含 Evidence、Files、Risks、Uncertainties（見 task contract 的共通欄位）；主對話整合前要核對證據。

@@ -22,6 +22,17 @@ AI 協作的安全控制分成多層，每層各有職責與限制。**任何一
 - External mutation（push、PR、deployment、外部 API 寫入、DB 寫入）需明確確認；`/ship-pr` 的授權範圍見 `.claude/skills/ship-pr/SKILL.md`
 - Deployment、production 操作不屬於一般開發授權
 
+## Subagent 的唯讀限制
+
+code-reviewer、verifier、security-reviewer、migration-reviewer（python-fastapi）標示為唯讀，但「不可修改」是**提示詞約束**，不是權限隔離：
+
+- frontmatter 的 `tools` 沒有 Edit / Write，但有 Bash；Bash 可以改檔，也能改 git 狀態
+- subagent 繼承專案的 permission allow 清單，例如 `git add`、`git switch` 與技術棧的 `uv run …`，這些指令不經詢問就會執行
+- 偵測方式：verifier 會比對執行前後的 `git status --porcelain`，不同時列入 Failures；其他唯讀 agent 沒有這項檢查，主對話整合結果前可自行比對
+- 需要更強的隔離時：開啟 sandbox（見 [sandbox-policy.md](sandbox-policy.md)），並把 allow 清單縮到最小
+
+architect、researcher 沒有 Bash，只能讀取。
+
 MCP server 擴大了 agent 可接觸的範圍，規範見 [MCP 安全規範](../integrations/mcp/security.md)。
 
 細節：[permission-policy.md](permission-policy.md)、[sandbox-policy.md](sandbox-policy.md)、`.claude/hooks/README.md`。

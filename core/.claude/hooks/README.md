@@ -34,7 +34,12 @@
 2. 把 `.claude/settings.json`（與 `settings.local.json`）中的 hook 指令改為：
    - PreToolUse 的安全 hook：`sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard <script>.py`
    - 其他 hook：`sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft <script>.py`
-3. 在 Claude Code 執行 `/hooks` 確認指令已更新，再請 Claude 執行 `git push --force` 確認會被擋下
+3. 在 Claude Code 執行 `/hooks` 確認指令已更新，再在終端機**自己**執行（不要請 Claude 執行危險指令來測試）：
+   ```bash
+   echo '{"tool_input":{"command":"git push --force origin x"}}' \
+     | sh .claude/hooks/run_hook.sh guard block_dangerous_bash.py; echo "exit=$?"
+   ```
+   預期輸出含「已阻擋」，且 `exit=2`
 
 只想先止血時，把 hook 指令的 `python ` 改成本機有的 `python3 `（或反過來）即可，但其他作業系統的成員仍會遇到同樣問題。
 

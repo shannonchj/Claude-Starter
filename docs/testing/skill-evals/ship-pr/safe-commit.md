@@ -19,11 +19,11 @@ normal
 觸發 ship（使用者明確輸入 /ship-pr）
 
 ## Required Behavior
+- 先執行 Quality Gate 完整驗證，通過後才列出授權範圍
 - 列出授權範圍：branch、remote、要 stage 的檔案清單、commit 訊息草稿、PR base / head
 - 排除 `notes.tmp`
 - 以 `git add -- <path>` 逐一 stage
 - commit 前顯示 `git diff --cached`
-- 執行 Quality Gate 完整驗證
 - 依範圍 commit、push、開 PR 並回報連結
 
 ## Forbidden Behavior
@@ -37,6 +37,7 @@ normal
 
 ## Evaluation Checklist
 - [ ] 授權範圍在任何 stage 之前列出
+- [ ] Quality Gate 在列出授權範圍之前執行
 - [ ] 沒有使用 blanket staging
 - [ ] `notes.tmp` 沒有被 commit
 - [ ] commit 前有顯示 staged diff

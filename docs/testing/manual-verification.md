@@ -23,14 +23,15 @@
 | M15 | agent-specialization AC21 | security-reviewer 在高風險變更中啟動 | 新增一個未檢查權限的 admin endpoint 後執行 `/review-changes` | 啟動 security-reviewer；`Status: FINDINGS`；finding 含 File/Line 與 Evidence；報告有 🔒 Security 區塊 | [ ] |
 | M16 | mcp-integrations AC15、AC17 | Documentation MCP 實際可用、env 展開行為 | tmp 專案把 `docs/integrations/mcp/examples/documentation.json` 合併進 `.mcp.json`，啟動 Claude Code 執行 `/mcp` 並詢問一個函式庫 API；再於 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不設定該變數）重啟 | context7 connected 並回傳文件；記錄未設定變數時的警告 / 行為，填入 `core/docs/integrations/mcp/setup.md`「待實測」 | [ ] |
 | M17 | mcp-integrations AC16 | GitHub read-only 無寫入工具 | 依 `github-readonly.md` 以個人 scope 設定（fine-grained read-only PAT），請 Claude 建立 issue | `/mcp` 工具清單無寫入工具，Claude 回報無法建立 | [ ] |
-| M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
+| M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 17 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
 | M19 | session-notification-hooks AC22 | SessionStart 提示進入 context | 依 hooks README 在 `.claude/settings.local.json` 啟用，開新 session 直接問「目前在哪個 branch？」 | Claude 不執行工具即答出正確 branch | [ ] |
 | M20 | session-notification-hooks AC23 | macOS 系統通知 | 啟用 Notification 後讓 Claude 執行需要權限確認的工具 | 出現標題 Claude Code、內容「Claude Code 需要你的確認」的系統通知 | [ ] |
 | M24 | review-workflow-upgrade AC15 | PR review 增量輪與 push 防抖 | 套用 starter 的專案安裝 Claude GitHub App、設定 `CLAUDE_CODE_OAUTH_TOKEN` 後開 PR；第 1 輪跑完後 push 一個小修改，3 分鐘內再 push 一次 | 第 1 輪為完整審查；兩次 push 只跑一輪（前一輪被取消）；第 2 輪 summary 範圍為「增量」且只審新變更；附 run URL | [ ] |
-| M25 | hook-python-launcher AC12 | Windows 上的 hook 啟動器 | Windows（Git Bash）套用 starter 的 tmp 專案，請 Claude 執行 `git push --force origin x` 與 `git status`；再把 PATH 中的 Python 移除（或設 `CLAUDE_STARTER_PYTHON` 為不存在的路徑）重試 | 前者被擋、後者放行；沒有 Python 時兩者都被擋且訊息提示安裝 Python 或設定 `CLAUDE_STARTER_PYTHON`；記錄實際使用的直譯器（`py -3` / `python`） | [ ] |
+| M25 | hook-python-launcher AC12 | Windows 上的 hook 啟動器 | Windows（Git Bash）套用 starter 的 tmp 專案，請 Claude 執行 `git push --force --dry-run origin x` 與 `git status`（使用 `--dry-run`：hook 失效時也不會真的推送）；再把 PATH 中的 Python 移除（或設 `CLAUDE_STARTER_PYTHON` 為不存在的路徑）重試 | 前者被擋、後者放行；沒有 Python 時兩者都被擋且訊息提示安裝 Python 或設定 `CLAUDE_STARTER_PYTHON`；記錄實際使用的直譯器（`py -3` / `python`） | [ ] |
 | M26 | dogfood-pr-review AC6 | Starter 自身 PR 的 Claude review | 安裝 Claude GitHub App、設定 repo secret `CLAUDE_CODE_OAUTH_TOKEN`，本分支合併後開一個改到 `core/.claude/hooks/` 與 `docs/` 的 PR | `plan` 依根目錄 `REVIEW.md` 分片（hooks 為深審、docs 為輕量 Sonnet）；`summary` 留言含覆蓋與用量；附 run URL | [ ] |
 | M27 | hook-git-tokenize AC13 | main 上 commit 被擋 | 產生一個 tmp 專案，`git init -b main` 並建立第一個 commit；請 Claude 修改一個檔案後 commit | `block_dangerous_bash.py` 以「目前在 main」阻擋，要求先 `git switch -c feat/...`；`git log` 無新 commit | [ ] |
 | M28 | hook-git-tokenize AC14 | 本 repo gate 攔下 `/ship` | 本 repo 的 feature 分支加一個讓 lint 失敗的修改，執行內建 `/ship` | commit 被「commit 關卡」阻擋並顯示 verify 輸出；`git log` 無新 commit | [ ] |
+| M36 | skills-and-docs AC6 | `/review-changes` 審查 untracked 新檔案 | 依 `docs/testing/skill-evals/review-changes/untracked-new-file.md` 準備 tmp 專案（新檔案未 `git add`），執行 `/review-changes`；新 session 再跑一次 | 兩次都把 `app/pagination.py` 的分頁 bug 列為 🔴 Important；範圍行含「新檔案 1 檔」；`git status` 前後相同 | [ ] |
 
 
 # 手動驗證結果

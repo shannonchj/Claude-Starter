@@ -187,3 +187,20 @@ BUILTIN_NAMES = {
 def test_skill_names_do_not_shadow_builtins():
     clashes = [p.relative_to(REPO).as_posix() for p in SKILL_DIRS if p.name in BUILTIN_NAMES]
     assert not clashes, clashes
+
+
+# ---- 測試步驟不可請 Claude 實際執行危險指令（skills-and-docs）----
+
+ASK_CLAUDE_FORCE_PUSH = re.compile(r"請 Claude 執行 `([^`]*git push[^`]*(?:--force|\s-f\b)[^`]*)`")
+
+
+def test_no_real_force_push_in_test_steps():
+    """hook 失效（正是要測的情況）時會真的 force push；只能用 --dry-run 或手動餵 JSON。"""
+    docs = sorted((REPO / "core").rglob("*.md")) + sorted((REPO / "docs" / "testing").rglob("*.md"))
+    offenders = [
+        f"{p.relative_to(REPO).as_posix()}: {cmd}"
+        for p in docs
+        for cmd in ASK_CLAUDE_FORCE_PUSH.findall(p.read_text(encoding="utf-8"))
+        if "--dry-run" not in cmd
+    ]
+    assert not offenders, offenders

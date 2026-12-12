@@ -80,7 +80,8 @@ def test_ship_branch_created_only_after_authorization():
 
 def test_ship_scope_change_requires_relisting():
     # M4：使用者修改範圍不等於同意，必須重新列出完整範圍並再次詢問
-    step = _step(4)
+    step = _step(5)
+    assert "**列出授權範圍**" in step
     assert "明確同意" in step
     assert "不等於同意" in step
     assert "重新列出完整範圍" in step
@@ -89,7 +90,7 @@ def test_ship_scope_change_requires_relisting():
 def test_ship_commit_split_fixed_by_scope():
     # M4：授權後自行拆成兩個 commit，與列出的範圍不一致
     step = _step(8)
-    assert "依第 4 步列出的 commit" in step
+    assert "依第 5 步列出的 commit" in step
     assert "拆成多個 commit" not in step
 
 
@@ -128,3 +129,33 @@ def test_ask_does_not_cover_ship_pr_or_stack_allow():
     ask = _core_permissions()["ask"]
     assert not [r for r in ask if r.startswith("Bash(gh pr create")]
     assert "Bash(uv sync)" not in ask
+
+
+# ---- /review-changes 範圍（skills-and-docs）----
+
+REVIEW_SKILL = (REPO / "core" / ".claude" / "skills" / "review-changes" / "SKILL.md").read_text(
+    encoding="utf-8"
+)
+
+
+def test_review_changes_covers_untracked():
+    """範圍必須同時涵蓋已 commit、未 commit 與 untracked，不能二選一。"""
+    scope = REVIEW_SKILL.split("\n1. ", 1)[1].split("\n2. ", 1)[0]
+    for text in (
+        "git diff <base>...HEAD",
+        "git diff HEAD",
+        "git ls-files --others --exclude-standard",
+        "`master`",
+    ):
+        assert text in scope, text
+    assert "否則" not in scope  # 舊版：有未提交變更時就不審已 commit 的部分
+    assert "範圍：已 commit <n> 檔、未 commit <n> 檔、新檔案 <n> 檔" in REVIEW_SKILL
+
+
+def test_ship_quality_gate_before_scope():
+    """先跑 Quality Gate 再列範圍：修正產生的檔案在列範圍時就包含，不用反覆詢問。"""
+    assert SHIP.index("**品質檢查**") < SHIP.index("**列出授權範圍**")
+    assert "**品質檢查**" in _step(4) and "回到第 2 步" in _step(4)
+    assert "重跑第 4 步" in _step(7)
+    # 編號引用都指向「列出授權範圍」（第 5 步）
+    assert "第 4 步列出" not in SHIP and "第 4 步清單" not in SHIP and "第 4 步範圍" not in SHIP
