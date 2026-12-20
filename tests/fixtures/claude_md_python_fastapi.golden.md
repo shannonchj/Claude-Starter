@@ -18,7 +18,7 @@
 - 型別：`uv run mypy app`
 - 單元測試：`uv run pytest -x -q`（單一：`uv run pytest tests/path/test_x.py -q`）
 - 整合測試：`docker compose up -d db` 後 `uv run pytest -q`（使用獨立 test DB，見 `tests/conftest.py`）
-- 完整驗證：`sh scripts/check.sh`（依序 `uv run ruff format --check app tests`、`uv run ruff check app tests --extend-select T20`、`uv run mypy app`、`uv run pytest -q`）
+- 完整驗證：`sh scripts/check.sh`（依序機密內容掃描、`uv run ruff format --check app tests`、`uv run ruff check app tests --extend-select T20`、`uv run mypy app`、`uv run pytest -q`）
 - ruff 只檢查 `app tests`；`.claude/`、`.github/` 由 claude-starter 管理，不套用專案的 ruff 設定（若以專案的 target version 改寫，hooks 可能在較舊的 python3 上無法執行）
 - ruff、mypy、pytest 須在專案 dev 依賴中；`uv run` 找不到工具時回報 BLOCKED，建議 `uv add --dev <tool>`（新增依賴依「核心規則」）
 
@@ -50,7 +50,8 @@
 | 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
 | PR review 規則（`/review-changes` 與 GitHub review 共用） | `REVIEW.md` |
 | 權限、sandbox、hook 的安全定位與限制 | `docs/security/security-model.md`、`.claude/hooks/README.md` |
-| commit、push、開 PR（授權範圍與流程） | `/ship-pr`（`.claude/skills/ship-pr/SKILL.md`） |
+| 交付：`/pre-ship`（範圍、機密內容、Quality Gate、commit）→ 使用者輸入內建 `/ship`（push、開 PR、審查、watch） | `.claude/skills/pre-ship/SKILL.md` |
+| `/ship` watch 修 CI、回審查時的規則 | `.claude/skills/steward/SKILL.md` |
 | 實際啟動應用驗證、手動驗收條件 | `/verify-app`（`.claude/skills/verify-app/SKILL.md`） |
 | 交給雲端 session 或 Project thread | `docs/agents/project-instructions.md`、`docs/guides/cloud-environment.md`（技術棧提供） |
 | **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |

@@ -442,3 +442,207 @@ def test_allows_safe_config_and_heredoc_flows(command):
 )
 def test_blocks_heredoc_and_here_string_bodies(command):
     assert bash(command).returncode == 2
+
+
+# ---- 內建 /ship watch：git -c core.hooksPath=/dev/null（選項 B）
+
+WATCH_ALLOWED = [
+    "git -c core.hooksPath=/dev/null push origin feat/x",
+    'git -c core.hooksPath=/dev/null commit -m "fix: x"',
+    "git -c core.hooksPath=//./NUL push origin feat/x",
+    "git -c core.hooksPath=//./NUL commit -m x",
+    "git -c core.hooksPath=/dev/null fetch origin",
+    "git -c core.hooksPath=/dev/null merge origin/main",
+]
+
+
+def isolated_env(tmp_path):
+    """不讀開發者的全域 / 系統 git 設定（例如全域 core.hooksPath）。"""
+    import os
+
+    empty = tmp_path.parent / "empty-gitconfig"
+    empty.write_text("", encoding="utf-8")
+    return {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": str(empty),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+
+
+@pytest.fixture
+def watch_repo(tmp_path):
+    """feature 分支上的 repo，hooks 資料夾只有 *.sample（模擬 git init 的預設）。"""
+    import shutil
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = isolated_env(tmp_path)
+    import subprocess
+
+    def g(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+
+    g("init", "-q", "-b", "main")
+    g("commit", "-q", "--allow-empty", "-m", "init")
+    g("switch", "-q", "-c", "feat/x")
+    hooks = repo / ".git" / "hooks"
+    shutil.rmtree(hooks, ignore_errors=True)
+    hooks.mkdir()
+    (hooks / "pre-commit.sample").write_text("#!/bin/sh\n", encoding="utf-8")
+    (hooks / "pre-push.sample").write_text("#!/bin/sh\n", encoding="utf-8")
+    return repo, env, g
+
+
+def watch_in(command, repo, env):
+    return run_hook(
+        HOOK,
+        {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo)},
+        env=env,
+    )
+
+
+@pytest.mark.parametrize("command", WATCH_ALLOWED)
+def test_watch_allowed_without_git_hooks(watch_repo, command):
+    repo, env, _ = watch_repo
+    r = watch_in(command, repo, env)
+    assert r.returncode == 0, r.stderr
+
+
+def test_watch_allowed_without_hooks_dir(watch_repo):
+    import shutil
+
+    repo, env, _ = watch_repo
+    shutil.rmtree(repo / ".git" / "hooks")
+    assert watch_in(WATCH_ALLOWED[0], repo, env).returncode == 0
+
+
+@pytest.mark.parametrize("hook", ["pre-commit", "pre-push", "commit-msg", "custom.sh"])
+def test_watch_blocked_when_hook_file_exists(watch_repo, hook):
+    repo, env, _ = watch_repo
+    (repo / ".git" / "hooks" / hook).write_text("#!/bin/sh\n", encoding="utf-8")
+    for command in WATCH_ALLOWED[:2]:
+        r = watch_in(command, repo, env)
+        assert r.returncode == 2, command
+        assert "core.hooksPath" in r.stderr
+
+
+def test_watch_blocked_when_hooks_dir_has_subdir(watch_repo):
+    repo, env, _ = watch_repo
+    (repo / ".git" / "hooks" / "pre-commit.sample.d").mkdir()
+    (repo / ".git" / "hooks" / "x.sample").mkdir()
+    assert watch_in(WATCH_ALLOWED[0], repo, env).returncode == 2
+
+
+@pytest.mark.parametrize("value", [".githooks", "/dev/null", ""])
+def test_watch_blocked_when_hooks_path_configured(watch_repo, value):
+    repo, env, g = watch_repo
+    g("config", "core.hooksPath", value)
+    assert watch_in(WATCH_ALLOWED[0], repo, env).returncode == 2
+
+
+def test_watch_blocked_when_global_hooks_path_configured(watch_repo, tmp_path):
+    repo, env, _ = watch_repo
+    gitconfig = tmp_path / "global-gitconfig"
+    gitconfig.write_text("[core]\n\thooksPath = ~/hooks\n", encoding="utf-8")
+    assert (
+        watch_in(WATCH_ALLOWED[0], repo, {**env, "GIT_CONFIG_GLOBAL": str(gitconfig)}).returncode
+        == 2
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # 值不是 null 裝置
+        "git -c core.hooksPath=.githooks push origin feat/x",
+        "git -c core.hooksPath=/dev/null2 push origin feat/x",
+        "git -c core.hookspath=/dev/null push origin feat/x",
+        # 多了其他 -c 或全域選項
+        "git -c core.hooksPath=/dev/null -c user.name=x commit -m x",
+        "git -c user.name=x -c core.hooksPath=/dev/null commit -m x",
+        "git -c core.hooksPath=/dev/null -c alias.ci=commit ci -m x",
+        "git --no-pager -c core.hooksPath=/dev/null push origin feat/x",
+        "git -C ../other -c core.hooksPath=/dev/null push origin feat/x",
+        "git --config-env=core.hooksPath=HOOKS push origin feat/x",
+        # 前綴、串接、子 shell、GIT_* 賦值
+        "GIT_DIR=/x git -c core.hooksPath=/dev/null push origin feat/x",
+        "/usr/bin/git -c core.hooksPath=/dev/null push origin feat/x",
+        "cd ../other && git -c core.hooksPath=/dev/null push origin feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x; git commit -n -m y",
+        "bash -c 'git -c core.hooksPath=/dev/null commit -m x'",
+        "git -c core.hooksPath=/dev/null commit -m x GIT_DIR=/x",
+        # 其他規則照常
+        "git -c core.hooksPath=/dev/null push --force origin feat/x",
+        "git -c core.hooksPath=/dev/null push origin main",
+        "git -c core.hooksPath=/dev/null commit --no-verify -m x",
+        "git -c core.hooksPath=/dev/null commit -n -m x",
+        "git -c core.hooksPath=/dev/null push --no-verify origin feat/x",
+        # push 只放行 [remote] [branch]：RULES 的 regex 對夾了 -c 的 push 比對不到
+        "git -c core.hooksPath=/dev/null push -f origin feat/x",
+        "git -c core.hooksPath=/dev/null push --force-with-lease origin feat/x",
+        "git -c core.hooksPath=/dev/null push origin +feat/x",
+        "git -c core.hooksPath=/dev/null push origin HEAD:main",
+        "git -c core.hooksPath=/dev/null push origin feat/x:master",
+        "git -c core.hooksPath=/dev/null push origin refs/heads/main",
+        "git -c core.hooksPath=/dev/null push origin HEAD",
+        "git -c core.hooksPath=/dev/null push --delete origin feat/x",
+        "git -c core.hooksPath=/dev/null push --mirror origin",
+        "git -c core.hooksPath=/dev/null push -u origin feat/x",
+        "git -c core.hooksPath=/dev/null push origin 'refs/heads/*'",
+    ],
+)
+def test_watch_blocked_variants(watch_repo, command):
+    repo, env, _ = watch_repo
+    assert watch_in(command, repo, env).returncode == 2, command
+
+
+def test_watch_commit_on_main_still_blocked(watch_repo):
+    repo, env, g = watch_repo
+    g("switch", "-q", "main")
+    r = watch_in('git -c core.hooksPath=/dev/null commit -m "fix: x"', repo, env)
+    assert r.returncode == 2
+    assert "目前在 main" in r.stderr
+
+
+def test_watch_blocked_without_cwd():
+    assert bash("git -c core.hooksPath=/dev/null push origin feat/x").returncode == 2
+
+
+def test_watch_blocked_outside_git_repo(tmp_path):
+    env = isolated_env(tmp_path)
+    work = tmp_path / "plain"
+    work.mkdir()
+    r = watch_in("git -c core.hooksPath=/dev/null push origin feat/x", work, env)
+    assert r.returncode == 2
+
+
+def test_watch_bare_push_on_main_blocked(watch_repo):
+    repo, env, g = watch_repo
+    assert watch_in("git -c core.hooksPath=/dev/null push", repo, env).returncode == 0
+    g("switch", "-q", "main")
+    assert watch_in("git -c core.hooksPath=/dev/null push", repo, env).returncode == 2
+    assert watch_in("git -c core.hooksPath=/dev/null push origin feat/x", repo, env).returncode == 2
+
+
+def test_watch_push_on_detached_head_blocked(watch_repo):
+    repo, env, g = watch_repo
+    g("switch", "-q", "--detach")
+    assert watch_in("git -c core.hooksPath=/dev/null push origin feat/x", repo, env).returncode == 2
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c core.hooksPath=/dev/null rebase main",
+        "git -c core.hooksPath=/dev/null am x.patch",
+    ],
+)
+def test_hooks_path_on_other_subcommands_stays_known_gap(command):
+    """既有缺口：只有 commit / push 檢查 hooksPath；rebase、am 等也會跑 hooks（README 已知限制）。"""
+    assert bash(command).returncode == 0

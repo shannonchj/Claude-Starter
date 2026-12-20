@@ -186,9 +186,41 @@ BUILTIN_NAMES = {
 }
 
 
+# steward 是內建 /ship watch 與 PR Steward 讀的 repo 規則檔（code.claude.com/docs/en/pr-steward-pull-requests），
+# 刻意與內建同名；必須不可由使用者或模型呼叫。
+HOUSE_RULES = {"steward"}
+
+
 def test_skill_names_do_not_shadow_builtins():
-    clashes = [p.relative_to(REPO).as_posix() for p in SKILL_DIRS if p.name in BUILTIN_NAMES]
+    clashes = [
+        p.relative_to(REPO).as_posix()
+        for p in SKILL_DIRS
+        if p.name in BUILTIN_NAMES and p.name not in HOUSE_RULES
+    ]
     assert not clashes, clashes
+
+
+def test_steward_house_rules():
+    path = REPO / "core" / ".claude" / "skills" / "steward" / "SKILL.md"
+    text = path.read_text(encoding="utf-8")
+    fields = frontmatter(text)
+    assert fields.get("user-invocable") == "false"
+    assert fields.get("disable-model-invocation") == "true"
+    for item in (
+        "scripts/check.sh",
+        "tests/acceptance/**",
+        ".claude/hooks/**",
+        ".claude/settings*.json",
+        ".github/workflows/**",
+        ".github/CODEOWNERS",
+        "REVIEW.md",
+        "CLAUDE.md",
+        "dependencies",
+        "lockfiles",
+        "Nits",
+        "Conventional Commits",
+    ):
+        assert item in text, item
 
 
 STACK_DIRS = sorted(p for p in (REPO / "stacks").iterdir() if p.is_dir())
@@ -277,9 +309,14 @@ def test_discard_and_merge_denied():
     assert not [r for r in settings["permissions"]["ask"] if r.startswith("Bash(git restore")]
 
 
-def test_ship_pr_does_not_need_denied_git_commands():
-    text = (REPO / "core" / ".claude" / "skills" / "ship-pr" / "SKILL.md").read_text(
+def test_pre_ship_does_not_need_denied_git_commands():
+    text = (REPO / "core" / ".claude" / "skills" / "pre-ship" / "SKILL.md").read_text(
         encoding="utf-8"
     )
-    for word in ("git restore", "git checkout --", "git stash", "gh pr merge"):
+    for word in ("git restore", "git checkout --", "gh pr merge"):
+        assert word not in text, word
+    # stash 只出現在「給使用者自己執行」的指令（第 10 步），Claude 不執行
+    stash = [line for line in text.splitlines() if "git stash" in line]
+    assert stash and all("git stash push -u --" in line for line in stash), stash
+    for word in ("git stash drop", "git stash clear", "git stash pop"):
         assert word not in text, word

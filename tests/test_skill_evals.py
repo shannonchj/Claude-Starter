@@ -6,7 +6,12 @@ import pytest
 from conftest import REPO
 
 EVALS = REPO / "docs" / "testing" / "skill-evals"
-SKILLS = sorted(p.name for p in (REPO / "core" / ".claude" / "skills").iterdir() if p.is_dir())
+# user-invocable: false 的規則檔（例如 steward）不是可觸發的 skill，不需要 scenario
+SKILLS = sorted(
+    p.name
+    for p in (REPO / "core" / ".claude" / "skills").iterdir()
+    if p.is_dir() and "user-invocable: false" not in (p / "SKILL.md").read_text(encoding="utf-8")
+)
 SCENARIOS = sorted(p for p in EVALS.glob("*/*.md") if p.parent.name != "results")
 SECTIONS = [
     "# Scenario",
@@ -130,7 +135,9 @@ def test_plan_feature_architect_cases():
 
 
 def test_ship_covers_manual_items():
-    texts = {p.stem: p.read_text(encoding="utf-8") for p in SCENARIOS if p.parent.name == "ship-pr"}
+    texts = {
+        p.stem: p.read_text(encoding="utf-8") for p in SCENARIOS if p.parent.name == "pre-ship"
+    }
     for case, item in (("sensitive-file", "M2"), ("no-remote", "M3"), ("out-of-scope-file", "M4")):
         assert case in texts, case
         assert item in texts[case], (case, item)

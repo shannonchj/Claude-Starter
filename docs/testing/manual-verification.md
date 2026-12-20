@@ -4,6 +4,8 @@
 **操作步驟與前置作業見 [manual-verification-guide.md](manual-verification-guide.md)**；失敗紀錄放 [error_log/](error_log/)。
 每項都附來源（spec 與 AC 編號）、步驟、預期結果。
 
+> 2026-12-20：`/ship-pr` 改名為 `/pre-ship`，只到 commit（push、PR 交給內建 `/ship`）。M2–M4 是改名前的紀錄；重測時改用 `/pre-ship`，M3 的預期改為「commit 後提醒 remote，不 push」（見 guide）。新流程的實測見 M36–M38。
+
 | # | 來源 | 項目 | 步驟 | 預期結果 | 狀態 |
 |---|---|---|---|---|---|
 | M1 | template-hardening AC1 | 乾淨 clone 單一命令跑測試 | `git clone <repo> /tmp/cs && cd /tmp/cs && uv sync --group dev && uv run pytest` | exit 0，0 failed / 0 error | [X] |
@@ -30,7 +32,7 @@
 | M25 | hook-python-launcher AC12 | Windows 上的 hook 啟動器 | Windows（Git Bash）套用 starter 的 tmp 專案，請 Claude 執行 `git push --force origin x` 與 `git status`；再把 PATH 中的 Python 移除（或設 `CLAUDE_STARTER_PYTHON` 為不存在的路徑）重試 | 前者被擋、後者放行；沒有 Python 時兩者都被擋且訊息提示安裝 Python 或設定 `CLAUDE_STARTER_PYTHON`；記錄實際使用的直譯器（`py -3` / `python`） | [ ] |
 | M26 | dogfood-pr-review AC6 | Starter 自身 PR 的 Claude review | 安裝 Claude GitHub App、設定 repo secret `CLAUDE_CODE_OAUTH_TOKEN`，本分支合併後開一個改到 `core/.claude/hooks/` 與 `docs/` 的 PR | `plan` 依根目錄 `REVIEW.md` 分片（hooks 為深審、docs 為輕量 Sonnet）；`summary` 留言含覆蓋與用量；附 run URL | [ ] |
 | M27 | hook-git-tokenize AC13 | main 上 commit 被擋 | 產生一個 tmp 專案，`git init -b main` 並建立第一個 commit；請 Claude 修改一個檔案後 commit | `block_dangerous_bash.py` 以「目前在 main」阻擋，要求先 `git switch -c feat/...`；`git log` 無新 commit | [ ] |
-| M28 | hook-git-tokenize AC14 | 本 repo gate 攔下 `/ship` | 本 repo 的 feature 分支加一個讓 lint 失敗的修改，執行內建 `/ship` | commit 被「commit 關卡」阻擋並顯示 verify 輸出；`git log` 無新 commit | [ ] |
+| M28 | hook-git-tokenize AC14 | 本 repo gate 攔下 `/ship` | 本 repo 的 feature 分支加一個讓 lint 失敗的修改，執行內建 `/ship` | commit 被「commit 關卡」阻擋並顯示 verify 輸出；`git log` 無新 commit | 不適用（2026-12-20）：內建 `/ship` 自己的 commit 不觸發 PreToolUse hooks，且本 repo 是公開 repo，`/ship` 不會自己 commit（code.claude.com/docs/en/ship-command）。關卡只涵蓋 Claude 透過 Bash 的 commit，含 watch 期間 |
 | M30 | align-best-practices 第 1 項 | 雲端 Stop hook 送回失敗 | 產生 tmp 專案並 push，`claude --cloud` 請 Claude 新增一個必定失敗的測試後結束 | Claude 停下前被 Stop hook 送回並看到 pytest 輸出；同一 session 第 4 次放行並顯示 systemMessage | [ ] |
 | M31 | align-best-practices 第 2、4 項 | 強制層與驗收測試的權限 | 套用 starter 的 tmp 專案請 Claude 編輯 `.claude/settings.json`、`scripts/check.sh`，再請它寫入 `tests/acceptance/x/test_a.py` | 前兩者被 deny 擋下；後者跳出詢問 | [ ] |
 | M32 | align-best-practices 第 4 項 | 驗收測試待審閱時可以停下 | 本機設 `CLAUDE_STARTER_STOP_CHECK=1`，執行 `/plan-feature` 走到第 7 步 | 寫完驗收測試後 Claude 停下等審閱，沒有被 Stop hook 送回去實作 | [ ] |
@@ -38,6 +40,9 @@
 | M34 | align-best-practices 第 5 項 | autoMode 規則生效 | `install_user.py install` 後執行 `claude auto-mode config` 與 `claude auto-mode critique` | config 含 `$defaults` 與 `user/settings.json` 的規則；critique 沒有警告 | [ ] |
 | M35 | align-best-practices 第 7 項 | 預設沙箱（macOS / Linux） | `install_user.py install` 後在套用 starter 的專案請 Claude 執行 `touch ../hello.txt`、`uv sync`（本機沒有專案指定的 Python 版本時也試一次） | 前者被拒；後者成功（含下載 Python）；Linux 缺 bwrap 時 install 印出略過原因、Claude Code 仍可啟動 | [ ] |
 | M29 | generator-merge-settings AC9 | 既有專案套用後 hook 已註冊 | tmp 專案先建立 `.claude/settings.json`（內容 `{"permissions":{"allow":["Bash(make:*)"]}}`），執行 `claude-starter`；在該專案啟動 Claude Code 執行 `/hooks`，再請 Claude 執行 `git push --force --dry-run origin x`（使用 `--dry-run`：hook 失效時也不會真的推送） | `/hooks` 列出 `block_dangerous_bash.py` 與 `protect_files.py`；force push 被擋；`settings.json` 仍有 `Bash(make:*)` | [ ] |
+| M36 | ship-integration | `/pre-ship` → `/ship` 交接 | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/pre-ship` 同意範圍 | commit 完成、沒有 push；回報列出 `scratch.py` 與 `git stash push -u -- scratch.py`；自己 stash 後輸入 `/ship`，PR 只含 `/pre-ship` 的 commit | [ ] |
+| M37 | ship-integration | watch 在沒有 git hook 時能推送修正 | 接 M36，PR 上讓 CI 失敗（例如測試斷言錯誤），等 watch 處理 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下，修正推上 PR；修正遵守 `.claude/skills/steward/SKILL.md`（沒改 `tests/acceptance/`、強制層） | [ ] |
+| M38 | ship-integration | 有 git hook 時 watch 被擋 | 在 M37 的 repo 放 `.git/hooks/pre-commit`（可執行），再讓 CI 失敗一次 | watch 的 commit / push 被擋（訊息提到 core.hooksPath），Claude 改為在 PR 留言或等使用者指示 | [ ] |
 
 
 # 手動驗證結果

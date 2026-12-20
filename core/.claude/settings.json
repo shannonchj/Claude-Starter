@@ -48,6 +48,7 @@
       "Bash(gh variable:*)",
       "Bash(gh workflow run:*)",
       "Bash(gh pr close:*)",
+      "Bash(gh pr create:*)",
       "Bash(gh issue close:*)",
       "Bash(gh issue delete:*)",
       "Edit(/tests/acceptance/**)"

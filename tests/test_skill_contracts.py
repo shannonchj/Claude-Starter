@@ -5,8 +5,8 @@ import json
 import pytest
 from conftest import REPO
 
-SHIP = (REPO / "core" / ".claude" / "skills" / "ship-pr" / "SKILL.md").read_text(encoding="utf-8")
-SHIP_RULE = "`/ship-pr` 是一次性授權：只涵蓋執行前列出的 commit、push、PR；超出範圍、deploy、production、資料庫變更仍需另外詢問"
+SHIP = (REPO / "core" / ".claude" / "skills" / "pre-ship" / "SKILL.md").read_text(encoding="utf-8")
+SHIP_RULE = "`/pre-ship` 是一次性授權：只涵蓋執行前列出的分支建立與 commit；push、PR、deploy、production、資料庫變更都不在範圍內"
 BLANKET = ["git add .", "git add -A", "git add --all", "git commit -a"]
 
 
@@ -27,7 +27,7 @@ def test_ship_required_steps_order():
     for anchor in ("**敏感檔案檢查**", "**列出授權範圍**", "git diff --cached"):
         assert SHIP.index(anchor) < commit, anchor
     scope = SHIP[SHIP.index("**列出授權範圍**") : commit]
-    for item in ("branch", "remote", "檔案清單", "PR base"):
+    for item in ("branch", "檔案清單", "commit 訊息草稿", "不 push、不開 PR"):
         assert item in scope, item
 
 
@@ -37,11 +37,11 @@ def test_ship_excluded_actions():
 
 
 def test_ship_rule_single_owner():
-    """規則本文只在 SKILL.md；CLAUDE.base.md 只留索引，全域不提 /ship-pr。"""
+    """規則本文只在 SKILL.md；CLAUDE.base.md 只留索引，全域不提 /pre-ship。"""
     assert SHIP_RULE in SHIP
     for rel in ("core/CLAUDE.base.md", "user/CLAUDE.md"):
         assert "一次性授權" not in (REPO / rel).read_text(encoding="utf-8"), rel
-    assert "`/ship-pr`" in (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
+    assert "`/pre-ship`" in (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
 
 
 def test_no_production_rule():
@@ -93,6 +93,31 @@ def test_ship_commit_split_fixed_by_scope():
     assert "拆成多個 commit" not in step
 
 
+def test_ship_never_pushes_or_opens_pr():
+    # 與內建 /ship 前後使用、不重疊：push、開 PR、審查、watch 都屬於 /ship
+    for word in ("git push", "gh pr create"):
+        lines = [l for l in SHIP.splitlines() if word in l]
+        assert all("永遠不做" in l for l in lines), lines
+    for item in ("`/pre-ship`（本 skill）", "使用者之後輸入的內建 `/ship`"):
+        assert item in SHIP, item
+
+
+def test_ship_checks_clean_worktree_without_stashing():
+    # 內建 /ship 會把未提交的檔案一起 commit；stash 由使用者自己執行
+    step = _step(9)
+    assert "git status --porcelain" in step
+    assert "git stash push -u -- <file>" in step
+    assert "**自己**執行" in step
+    assert "Claude 不自己 stash" in step
+    assert SHIP.index("**Commit**") < SHIP.index("**確認工作區乾淨**")
+
+
+def test_ship_report_fields():
+    step = _step(10)
+    for item in ("分支名稱", "commit 結果", "工作區是否乾淨", "remote", "輸入 `/ship`"):
+        assert item in step, item
+
+
 def _core_permissions():
     return json.loads((REPO / "core" / ".claude" / "settings.json").read_text(encoding="utf-8"))[
         "permissions"
@@ -123,11 +148,16 @@ def test_core_asks_before_external_writes():
         assert rule in ask, rule
 
 
-def test_ask_does_not_cover_ship_pr_or_stack_allow():
-    """/ship-pr 的 gh pr create 與 stack 的 uv sync 不應被 ask 攔下。"""
-    ask = _core_permissions()["ask"]
-    assert not [r for r in ask if r.startswith("Bash(gh pr create")]
-    assert "Bash(uv sync)" not in ask
+def test_ask_does_not_cover_stack_allow():
+    """stack allow 的 uv sync 不應被 ask 攔下。"""
+    assert "Bash(uv sync)" not in _core_permissions()["ask"]
+
+
+def test_ask_covers_gh_pr_create():
+    """PR 由內建 /ship 開啟（不經 permission）；Claude 直接 gh pr create 要先詢問。"""
+    perms = _core_permissions()
+    assert "Bash(gh pr create:*)" in perms["ask"]
+    assert not [r for r in perms["allow"] if r.startswith("Bash(gh pr")]
 
 
 # ---- 先寫驗收測試 ----

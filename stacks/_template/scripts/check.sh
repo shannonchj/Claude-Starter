@@ -1,5 +1,36 @@
 #!/bin/sh
 # Quality Gate 唯一入口：Stop hook、verifier、CI 共用。填入此技術棧的檢查指令後移除下面兩行。
 # 參考 stacks/python-fastapi/scripts/check.sh：set -eu、cd 到專案根目錄、依序 format check → lint → 型別 → 測試。
+# 機密內容掃描放在最前面，保留不要刪除。
+set -eu
+cd "$(dirname "$0")/.."
+# 機密內容掃描（內建 /ship 自己的 commit 不經任何 PreToolUse hook，這裡與 CI 是最後一道檢查）。
+# 掃描工作區已追蹤與未追蹤（未被 .gitignore 忽略）的檔案；模式與 claude-starter 的
+# pre_commit_gate.py SECRET_CONTENT 一致（\b 改寫成前後字元類別），不可放寬。
+# 測試資料需要假 token 時，把路徑加進 SECRET_SCAN_EXCLUDE（以空白分隔的 pathspec），不要改模式。
+SECRET_SCAN_EXCLUDE=""
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "BLOCKED: 機密內容掃描需要在 git repo 中執行" >&2
+  exit 1
+fi
+set +e -f  # -f：exclude 清單不做路徑展開
+# shellcheck disable=SC2086
+git grep -nIE --untracked \
+  -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+  -e '(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}($|[^A-Za-z0-9_])' \
+  -e '(^|[^A-Za-z0-9_])ghp_[A-Za-z0-9]{36}($|[^A-Za-z0-9_])' \
+  -e '(^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}' \
+  -e '(^|[^A-Za-z0-9_])xox[bp]-[A-Za-z0-9-]{10,}' \
+  -- . ':(exclude)*.example' ':(exclude)*.sample' ':(exclude)*.template' \
+  $(for p in $SECRET_SCAN_EXCLUDE; do printf ' :(exclude)%s' "$p"; done)
+status=$?
+set -e +f
+if [ "$status" -eq 0 ]; then
+  echo "FAIL: 上面的檔案含疑似機密（私鑰、AWS key、GitHub / Slack token），移除後再 commit" >&2
+  exit 1
+elif [ "$status" -ne 1 ]; then
+  echo "FAIL: 機密內容掃描無法執行（git grep exit $status）" >&2
+  exit 1
+fi
 echo "BLOCKED: scripts/check.sh 尚未填寫 Quality Gate 指令" >&2
 exit 1
