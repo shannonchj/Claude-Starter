@@ -323,3 +323,38 @@ def test_ship_pr_does_not_need_denied_git_commands():
     assert stash and all("git stash push -u --" in line for line in stash), stash
     for word in ("git stash drop", "git stash clear", "git stash pop"):
         assert word not in text, word
+
+
+def _pre_tool_bash_matchers(settings):
+    return [
+        e.get("matcher", "")
+        for e in settings.get("hooks", {}).get("PreToolUse", [])
+        if "Bash" in (e.get("matcher") or "").split("|") or not e.get("matcher")
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        REPO / "core" / ".claude" / "settings.json",
+        *sorted(REPO.glob("stacks/*/settings.stack.json")),
+    ],
+    ids=lambda p: p.relative_to(REPO).as_posix(),
+)
+def test_project_settings_have_no_bash_pre_tool_hook(path):
+    """專案層註冊 Bash（或不限 matcher）的 PreToolUse hook 時，內建 /steward 的 watch 會拒絕啟動。"""
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    assert not _pre_tool_bash_matchers(settings)
+
+
+def test_bash_guard_registered_globally():
+    settings = json.loads((REPO / "user" / "settings.json").read_text(encoding="utf-8"))
+    commands = [
+        h["command"]
+        for e in settings["hooks"]["PreToolUse"]
+        if e.get("matcher") == "Bash"
+        for h in e["hooks"]
+    ]
+    assert commands == ['"{{PYTHON}}" -X utf8 "{{CLAUDE_HOME}}/hooks/block_dangerous_bash.py"']
+    assert (REPO / "user" / "hooks" / "block_dangerous_bash.py").is_file()
+    assert not (REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py").exists()

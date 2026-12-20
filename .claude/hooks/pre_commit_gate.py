@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """本 repo 自用的 PreToolUse hook（Bash）：git commit 前的關卡。exit 2 = 阻擋，stderr 回饋給 Claude。
 
-只在指令含 `git commit` 時動作（判斷沿用 core/.claude/hooks/block_dangerous_bash.py 的
+只在指令含 `git commit` 時動作（判斷沿用 user/hooks/block_dangerous_bash.py 的
 git_invocations()，heredoc 本文與字串裡的 `git commit` 不算），依序：
 1. staged 檔名：沿用 user/hooks/guard_secrets.py 的 is_secret()（機密模式的唯一來源）
 2. staged diff 新增的行：私鑰、AWS access key、GitHub / Slack token
@@ -65,7 +65,7 @@ def is_commit(command):
     指令無法解析（引號未配對）但含 git 字樣時也算。
     """
     parser = load_module(
-        "block_dangerous_bash", REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
+        "block_dangerous_bash", REPO / "user" / "hooks" / "block_dangerous_bash.py"
     )
     try:
         calls = parser.git_invocations(command)

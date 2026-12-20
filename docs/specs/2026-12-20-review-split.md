@@ -25,6 +25,10 @@ ship-integration 之後，同一個 PR 會被審查兩次：
 | D5 | steward 規則加入：workflow 留言是正式審查、同一輪修正合併成一次 push、不動 `claude-review` label | 每次 push 都會觸發新的一輪，自動只有 3 輪；label 是人工再審用的 |
 | D6 | 移除 `/review-changes`；code-reviewer、security-reviewer agent 保留，description 改為只在使用者指名時委派 | 與 `/code-review` 重疊；Quality Gate 已由 `/ship-pr` 與 CI 負責 |
 | D7 | CLAUDE.base 加提醒：`/code-review` 不審尚未追蹤的新檔（用 `/code-review <path>` 或 `git add -N`） | 官方文件的預設範圍不含未追蹤檔 |
+| D8 | `block_dangerous_bash.py` 移到全域層（`user/hooks/`，`install_user.py` 部署）；core 與 stack settings 不可有 Bash 的 PreToolUse hook | M41 實測：專案層有 Bash 的 PreToolUse hook 時 `/steward` 拒絕啟動（`docs/testing/error_log/m41-steward-refuses-project-bash-hook.md`）。代價：雲端 session、Project thread、未部署的電腦沒有這個 guard |
+| D9 | 產生器對既有專案：全域已部署（`~/.claude/settings.json` 有不經 `$CLAUDE_PROJECT_DIR` 的註冊）才移除專案層舊註冊，否則保留並警告 | 不確定時多擋，不會兩層都沒有 guard |
+| D10 | 本 repo 的 `pre_commit_gate.py` 保留在專案層；本 repo 不用 watch，審查意見由使用者在 session 中要求處理 | 關卡是本 repo 專用，不適合全域 |
+| D11 | watch push 的允許清單加入同名 refspec `<目前分支>:<目前分支>`（兩邊各自可寫 `refs/heads/`）；`+`、`HEAD:`、不同名仍阻擋 | M43 實測：watch 實際寫法是 `push origin feat/test:feat/test`，原允許清單沒有 refspec 而被擋（`docs/testing/error_log/m43-watch-refspec-push-blocked.md`）。來源與目標都是目前分支時，推送目標確定，安全性與 `push <remote> <目前分支>` 相同 |
 
 ## 驗收
 
@@ -35,11 +39,12 @@ ship-integration 之後，同一個 PR 會被審查兩次：
 | AC3 | core settings 的 `skillOverrides`；合併逐項、既有優先 | 自動：`tests/unit/test_merge_settings.py` | [x] |
 | AC4 | reviewer agent 只在指名時使用；`/review-changes` 已移除 | 自動：`test_agents.py::test_reviewers_only_when_named`、`tests/integration/test_cli.py` | [x] |
 | AC5 | 實際交付、`skillOverrides` 生效、watch 啟動與讀留言、hook 放行 | 手動：M39–M43（使用者執行） | [ ] |
+| AC6 | core 與 stack settings 沒有 Bash 的 PreToolUse hook；`user/settings.json` 註冊全域 guard；產生器依全域部署狀態移除或保留舊註冊 | 自動：`test_template_structure.py::test_project_settings_have_no_bash_pre_tool_hook`、`test_bash_guard_registered_globally`、`tests/integration/test_cli.py::test_retired_bash_hook_*`、`tests/test_install_user.py` | [x] |
 
 ## 已知限制與待確認
 
 - `skillOverrides` 的值與 scope（Any file）來自官方文件摘要，未取得逐字引文；以 M40 實測為準
-- 官方文件提到專案 `.claude/settings.json` 有 shell 指令的 PreToolUse hook 時，watch 可能拒絕啟動；以 M41 實測為準，失敗時不要自行改 hook 註冊方式
+- M41 第一次實測確認：專案 `.claude/settings.json` 有 Bash 的 PreToolUse hook 時 watch 拒絕啟動，已依 D8–D10 處理，待重測
 - `+github-actions` 讀取 workflow 留言的行為以 M42 實測為準
 
 ## 升級既有專案

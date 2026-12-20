@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
+"""全域 PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
 
-這是 heuristic guard，不是 sandbox，已知繞過方式見同目錄 README.md。
+由 `scripts/install_user.py` 安裝到 ~/.claude/hooks/，用絕對路徑的 Python 直接執行（不經過 sh），只用標準庫。
+放在全域層而不是專案層：專案 `.claude/settings.json` 註冊 Bash 的 PreToolUse hook 時，內建 /steward 的
+watch 會拒絕啟動（腳本在 checkout 裡，合併 PR 就可能改掉它）。
+這是 heuristic guard，不是 sandbox，已知繞過方式見 core/.claude/hooks/README.md。
 - git commit 相關判斷（main/master 上 commit、--no-verify、commit -n）：先用 shlex 切 token 再判斷
 - 內建 /steward（/ship）watch 的 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`：只在 repo 沒有任何
   git hook（core.hooksPath 未設定、hooks 資料夾只有 *.sample）時不算跳過 hooks；其他規則照常
@@ -398,8 +401,10 @@ def is_protected_name(name):
 def watch_push_is_safe(args, cwd):
     """watch 的 push 只在確定會推到「遠端同名的目前分支」時放行（列舉安全的一方）：
 
-    - 寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`；
-      不帶任何選項，remote 只能是名稱（英數、`.`、`_`、`-`），目標必須等於目前分支
+    - 寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`，
+      或 refspec `push <remote> <目前分支>:<目前分支>`（watch 實際的寫法；冒號兩邊各自可寫成 refs/heads/<目前分支>）；
+      不帶任何選項，remote 只能是名稱（英數、`.`、`_`、`-`），來源與目標都必須等於目前分支
+      （`+` 開頭、`HEAD:`、兩邊不同名都不放行）
     - 目前分支存在（非 detached HEAD）且不是 main / master（含 `heads/main` 這類寫法）
     - 沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 simple / current
       （不寫目標時才會推到同名分支；upstream、matching 可能推到 main）
@@ -411,8 +416,11 @@ def watch_push_is_safe(args, cwd):
     branch = current_branch(cwd)
     if branch is None or is_protected_name(branch):
         return False
-    if len(args) == 2 and args[1] not in (branch, "refs/heads/" + branch):
-        return False
+    names = (branch, "refs/heads/" + branch)
+    if len(args) == 2:
+        source, colon, destination = args[1].partition(":")
+        if source not in names or (colon and destination not in names):
+            return False
     if has_push_mapping(cwd):
         return False
     known, push_default = git_config_value(cwd, "push.default")

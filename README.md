@@ -27,7 +27,6 @@ claude-starter/
 │   │   ├── settings.local.json.example  # 個人設定範例（選用 hooks 的註冊方式）
 │   │   ├── hooks/
 │   │   │   ├── run_hook.sh               # 跨平台 Python 啟動器（guard fail-closed / soft 放行）
-│   │   │   ├── block_dangerous_bash.py   # 擋 rm -rf、push main、force push…
 │   │   │   ├── protect_files.py          # 擋讀寫機密檔（模式與全域 guard_secrets.py 一致）、擋手改 lockfile
 │   │   │   ├── session_start.py          # 選用：--with-session-start 才複製
 │   │   │   └── notify.py                 # 選用：--with-notify 才複製（不支援 Windows）
@@ -77,6 +76,7 @@ claude-starter/
 │   ├── settings.sandbox.json     # OS 沙箱設定（只在 macOS / Linux 合併；--no-sandbox 略過）
 │   ├── hooks/
 │   │   ├── guard_secrets.py      # 全域機密保護（檔案工具與 Bash / PowerShell 指令），不依賴 sh
+│   │   ├── block_dangerous_bash.py  # 全域危險指令 guard：rm -rf、push main、force push、main 上 commit…（放全域才不會擋 /steward）
 │   │   └── check_env.py          # SessionStart：找不到 sh、沙箱缺 bwrap / socat、SSH remote 時警告
 │   └── workspace/                # Workspace 資料夾層（Work、Sandbox、Notes、Data），--workspace 時部署；不進 git，只留在本機
 ├── scripts/
@@ -89,7 +89,7 @@ claude-starter/
 
 | 層 | 位置 | 放什麼 |
 |---|---|---|
-| 全域 | `user/` → `~/.claude/` | 個人偏好（語言、溝通、工作習慣）、全域機密 deny 與 `guard_secrets.py` |
+| 全域 | `user/` → `~/.claude/` | 個人偏好（語言、溝通、工作習慣）、全域機密 deny、`guard_secrets.py` 與 `block_dangerous_bash.py` |
 | Workspace 資料夾 | `user/workspace/` → `<Workspace>/…` | 資料夾性質的約束（Work 不外流、Sandbox 放寬、Notes 不改原文、Data 原始資料唯讀） |
 | 專案共用 | `core/` | 專案核心規則、Git 規範、Quality Gate 格式、安全 hooks、skills、agents |
 | 技術棧 | `stacks/<stack>/` | 環境指令、框架規則、路徑範圍 rules、stack agent、格式化 hook |
@@ -221,7 +221,9 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 6. 工作區還有未提交檔案時，Claude 會列出來並給你 `git stash push -u -- <file>`，請**自己**執行（避免 watch 推修正時混進去）
 7. 看到 PR 連結後輸入 `/steward +github-actions`；正式審查約 3 分鐘後在 PR 上開始，watch 結束後自己決定是否合併
 
-前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（`block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
+前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（全域的 `block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
+
+watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse hook，否則 `/steward` 拒絕啟動。所以危險指令 guard `block_dangerous_bash.py` 放在全域層，每台電腦要先執行一次 `scripts/install_user.py install`。
 
 ## 新增技術棧
 
@@ -254,7 +256,11 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
   - 重新執行 `claude-starter` 會把 `skillOverrides`（`ship-local: off`、`code-review: user-invocable-only`）逐項合併進 `.claude/settings.json`，既有的同名項目保留
   - `.claude/agents/code-reviewer.md`、`security-reviewer.md` 的 description 改為「使用者指名時才委派」
   - CLAUDE.md：「需要時再讀的文件」的 REVIEW.md 列與交付列換成新模板版本，「工作方式」加上審查那一行；`REVIEW.md` 開頭「本檔同時供…」一句換成新版
-- `block_dangerous_bash.py` 新增「在 main / master 上 commit 就阻擋」：把 `core/.claude/hooks/block_dangerous_bash.py` 複製到專案的 `.claude/hooks/`（已註冊，不用改 settings）
+- `block_dangerous_bash.py` 移到全域層（2026-12-21；專案層的 Bash hook 會讓 `/steward` 拒絕啟動）：
+  - 先在 claude-starter repo 執行 `scripts/install_user.py install`，再對專案重跑 `claude-starter`：偵測到全域已部署時，會從專案 `.claude/settings.json` 移除舊的 `block_dangerous_bash.py` 註冊；全域未部署時保留並警告
+  - 之後可手動刪除專案的 `.claude/hooks/block_dangerous_bash.py`（產生器不刪檔）
+  - 重跑不會覆蓋既有文件，要從新模板手動複製（否則文件仍寫著專案層有 guard）：`core/.claude/hooks/README.md` → `.claude/hooks/README.md`、`core/docs/security/security-model.md` → `docs/security/security-model.md`、`stacks/<stack>/docs/guides/cloud-environment.md` → `docs/guides/cloud-environment.md`
+- `block_dangerous_bash.py` 新增「在 main / master 上 commit 就阻擋」（2026-12-21 起改為全域層，見上一項）
 - 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
 
 ## 開發 Starter 本身

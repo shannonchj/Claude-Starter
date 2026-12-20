@@ -8,6 +8,7 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -129,6 +130,77 @@ def hook_scripts(settings: dict) -> set:
     scripts = {_item_script(item) for _, _, item in _hook_items(settings)}
     scripts.discard(None)
     return scripts
+
+
+# 已從專案層移到全域層（scripts/install_user.py 部署到 ~/.claude/hooks/）的 hook。
+# 專案註冊 Bash 的 PreToolUse hook 時，內建 /steward 的 watch 會拒絕啟動
+RETIRED_HOOKS = ("block_dangerous_bash.py",)
+PROJECT_DIR_VAR = "$CLAUDE_PROJECT_DIR"
+# 使用者層的 hook 指令：<claude_home>/hooks/<script>（claude_home 可由 CLAUDE_CONFIG_DIR 指定任意路徑）
+USER_HOOK_SCRIPT = re.compile(r"[/\\]hooks[/\\]([\w.-]+\.py)")
+
+
+def user_settings_path() -> Path:
+    env = os.environ.get("CLAUDE_CONFIG_DIR")
+    home = Path(env).expanduser() if env else Path.home() / ".claude"
+    return home / "settings.json"
+
+
+def globally_deployed(script: str) -> bool:
+    """使用者層 settings 已註冊 script（指令不經 $CLAUDE_PROJECT_DIR）時回傳 True；讀不到或無法解析時 False。"""
+    path = user_settings_path()
+    if not path.exists():
+        return False
+    settings, problem = read_settings(path)
+    if problem or not isinstance(settings, dict):
+        return False
+    for _, _, item in _hook_items(settings):
+        command = item.get("command") if isinstance(item, dict) else None
+        if not isinstance(command, str) or PROJECT_DIR_VAR in command:
+            continue
+        if script in USER_HOOK_SCRIPT.findall(command):
+            return True
+    return False
+
+
+def retire_project_hooks(settings: dict, retired=RETIRED_HOOKS):
+    """移除專案 settings 中引用 retired 腳本的 hook 項目，但只在該腳本已部署到全域層時移除（多擋）。
+
+    回傳 (新 settings, 已移除的腳本, 因全域未部署而保留的腳本)。清空的 entry 與 event 一併移除。
+    """
+    result = json.loads(json.dumps(settings))
+    present = {
+        _item_script(item)
+        for _, _, item in _hook_items(result)
+        if _item_script(item) in retired and PROJECT_DIR_VAR in item.get("command", "")
+    }
+    removable = {s for s in present if globally_deployed(s)}
+    kept = sorted(present - removable)
+    hooks = result.get("hooks")
+    if removable and isinstance(hooks, dict):
+        for event in list(hooks):
+            entries = hooks[event]
+            if not isinstance(entries, list):
+                continue
+            kept_entries = []
+            for entry in entries:
+                if isinstance(entry, dict) and isinstance(entry.get("hooks"), list):
+                    entry["hooks"] = [
+                        item
+                        for item in entry["hooks"]
+                        if not (
+                            _item_script(item) in removable
+                            and PROJECT_DIR_VAR in item.get("command", "")
+                        )
+                    ]
+                    if not entry["hooks"]:
+                        continue
+                kept_entries.append(entry)
+            if kept_entries:
+                hooks[event] = kept_entries
+            else:
+                del hooks[event]
+    return result, sorted(removable), kept
 
 
 def merge_into_existing(existing: dict, template: dict, managed_scripts) -> dict:
@@ -519,6 +591,16 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         print("  產生：.claude/settings.json")
     else:
         final_settings = merge_into_existing(existing, settings, managed)
+        final_settings, retired, kept = retire_project_hooks(final_settings)
+        for script in retired:
+            print(f"  移除專案層註冊：{script}（已由全域層 ~/.claude/settings.json 註冊）")
+        for script in kept:
+            print(
+                f"  警告：保留專案層的 {script} 註冊：全域層尚未部署。"
+                "執行 claude-starter repo 的 scripts/install_user.py install 後重跑本指令即可移除；"
+                "保留時內建 /steward 的 watch 無法啟動",
+                file=sys.stderr,
+            )
         if final_settings == existing:
             print("  已是最新：.claude/settings.json")
         else:
@@ -582,6 +664,10 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     )
     print("  3. 在專案中啟動 claude，執行 /init 補充並人工審核")
     print("  4. 執行 /hooks 確認 hooks 已載入")
+    print(
+        "  4b. 危險指令 guard（block_dangerous_bash.py）在全域層：在 claude-starter repo 執行 "
+        "scripts/install_user.py install 部署（每台電腦一次）"
+    )
     print(
         "  5. GitHub：設定 branch ruleset（required checks：check、summary；Require review from Code Owners），"
         "PR review 需在 repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN"

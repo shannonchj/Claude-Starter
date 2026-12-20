@@ -3,7 +3,7 @@
 import pytest
 from conftest import REPO, run_hook
 
-HOOK = REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
+HOOK = REPO / "user" / "hooks" / "block_dangerous_bash.py"
 
 # 已知繞過：README「已知限制」逐條列出；strict=True 代表哪天被攔到會提醒更新文件
 KNOWN_GAPS = [
@@ -448,6 +448,10 @@ def test_blocks_heredoc_and_here_string_bodies(command):
 
 WATCH_ALLOWED = [
     "git -c core.hooksPath=/dev/null push origin feat/x",
+    # watch 實際的寫法（M43 實測：git -c core.hooksPath=/dev/null push origin feat/test:feat/test）
+    "git -c core.hooksPath=/dev/null push origin feat/x:feat/x",
+    "git -c core.hooksPath=/dev/null push origin feat/x:refs/heads/feat/x",
+    "git -c core.hooksPath=/dev/null push origin refs/heads/feat/x:refs/heads/feat/x",
     'git -c core.hooksPath=/dev/null commit -m "fix: x"',
     "git -c core.hooksPath=//./NUL push origin feat/x",
     "git -c core.hooksPath=//./NUL commit -m x",
@@ -603,6 +607,19 @@ def test_watch_blocked_when_global_hooks_path_configured(watch_repo, tmp_path):
         "git -c core.hooksPath=/dev/null push git@github.com:o/r.git feat/x",
         "git -c core.hooksPath=/dev/null push https://github.com/o/r.git feat/x",
         "git -c core.hooksPath=/dev/null push ../other feat/x",
+        # refspec：來源與目標都必須是目前分支
+        "git -c core.hooksPath=/dev/null push origin +feat/x:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:+feat/x",
+        "git -c core.hooksPath=/dev/null push origin HEAD:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:feat/other",
+        "git -c core.hooksPath=/dev/null push origin feat/other:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:main",
+        "git -c core.hooksPath=/dev/null push origin feat/x:refs/heads/main",
+        "git -c core.hooksPath=/dev/null push origin :feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:",
+        "git -c core.hooksPath=/dev/null push origin feat/x:feat/x:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:refs/tags/feat/x",
+        "git -c core.hooksPath=/dev/null push origin 'feat/x:refs/heads/*'",
     ],
 )
 def test_watch_blocked_variants(watch_repo, command):

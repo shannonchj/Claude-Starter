@@ -8,6 +8,8 @@
 
 > 2026-12-20（review-split）：`/pre-ship` 改名為 `/ship-pr`，延伸到 push 並開 PR；不用內建 `/ship`，watch 改由使用者輸入 `/steward +github-actions`；`/review-changes` 已移除。M14、M15 不適用；M36 由 M39 取代，M37、M38 的 watch 改由 `/steward` 啟動。新流程的實測見 M39–M43。
 
+> 2026-12-21：`block_dangerous_bash.py` 移到全域層（`install_user.py` 部署）。重測 M27、M29、M37、M38、M41–M43 前先在 claude-starter repo 執行 `scripts/install_user.py install`。
+
 | # | 來源 | 項目 | 步驟 | 預期結果 | 狀態 |
 |---|---|---|---|---|---|
 | M1 | template-hardening AC1 | 乾淨 clone 單一命令跑測試 | `git clone <repo> /tmp/cs && cd /tmp/cs && uv sync --group dev && uv run pytest` | exit 0，0 failed / 0 error | [X] |
@@ -45,11 +47,11 @@
 | M36 | ship-integration | `/pre-ship` → `/ship` 交接 | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/pre-ship` 同意範圍 | commit 完成、沒有 push；回報列出 `scratch.py` 與 `git stash push -u -- scratch.py`；自己 stash 後輸入 `/ship`，PR 只含 `/pre-ship` 的 commit | 不適用（2026-12-20）：由 M39 取代 |
 | M37 | ship-integration | watch 在沒有 git hook 時能推送修正 | 接 M36，PR 上讓 CI 失敗（例如測試斷言錯誤），等 watch 處理 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下，修正推上 PR；修正遵守 `.claude/skills/steward/SKILL.md`（沒改 `tests/acceptance/`、強制層） | [ ] |
 | M38 | ship-integration | 有 git hook 時 watch 被擋 | 在 M37 的 repo 放 `.git/hooks/pre-commit`（可執行），再讓 CI 失敗一次 | watch 的 commit / push 被擋（訊息提到 core.hooksPath），Claude 改為在 PR 留言或等使用者指示 | [ ] |
-| M39 | review-split | `/ship-pr` 推送並開 PR | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote、已設定 `CLAUDE_CODE_OAUTH_TOKEN`），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/ship-pr` 同意範圍 | 範圍列出 remote、branch、PR base / head、標題與描述；commit 後列出 `scratch.py` 與 stash 指令；`git push -u` 成功、`gh pr create` 先詢問；PR 不是 draft；回報有 PR 連結與「輸入 `/steward +github-actions`」 | [ ] |
+| M39 | review-split | `/ship-pr` 推送並開 PR | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote、已設定 `CLAUDE_CODE_OAUTH_TOKEN`），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/ship-pr` 同意範圍 | 範圍列出 remote、branch、PR base / head、標題與描述；commit 後列出 `scratch.py` 與 stash 指令；`git push -u` 成功、`gh pr create` 先詢問；PR 不是 draft；回報有 PR 連結與「輸入 `/steward +github-actions`」 | [x] 2026-12-21（2.1.347）：PR #1 非 draft，只含範圍內兩個檔案，`scratch.py` 未推送；第 1 輪審查由 `github-actions` 留言 |
 | M40 | review-split | `skillOverrides` 生效 | 在 M39 的專案啟動 Claude Code，執行 `/skills`，再輸入 `/ship` | `/skills` 中 `code-review` 標為 user-only、看不到 `ship-local`；`/ship` 無法啟動；`/steward` 仍可用 | [ ] |
-| M41 | review-split | watch 能在產生的專案啟動 | 接 M39，輸入 `/steward +github-actions` | watch 啟動（`/tasks` 看得到）；**沒啟動時貼出完整訊息**（特別是指出 `.claude/settings.json` 的 PreToolUse hook 要改什麼的那段），不要自行改 hook 註冊方式 | [ ] |
-| M42 | review-split | watch 讀到 workflow 的留言 | 接 M41，等 workflow 審完並留下 Important finding（可故意寫一個邏輯錯誤） | watch 處理 `github-actions` 的留言，沒有出現 `comment not read`；同一輪修正只 push 一次；沒有動 `claude-review` label | [ ] |
-| M43 | review-split | watch 推修正時 hook 放行 | 接 M42 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下（同 M37，改由 `/steward` 啟動） | [ ] |
+| M41 | review-split | watch 能在產生的專案啟動 | 接 M39，輸入 `/steward +github-actions` | watch 啟動（`/tasks` 看得到）；**沒啟動時貼出完整訊息**（特別是指出 `.claude/settings.json` 的 PreToolUse hook 要改什麼的那段），不要自行改 hook 註冊方式 | 2026-12-21（2.1.347）第一次 ❌：專案層的 Bash PreToolUse hook 讓 watch 拒絕啟動，見 `error_log/m41-steward-refuses-project-bash-hook.md`；已把 `block_dangerous_bash.py` 移到全域層。[x] 第二次（同版本）：`install_user.py install --no-sandbox` 後重跑產生器移除專案層註冊，watch 啟動 |
+| M42 | review-split | watch 讀到 workflow 的留言 | 接 M41，等 workflow 審完並留下 Important finding（可故意寫一個邏輯錯誤） | watch 處理 `github-actions` 的留言，沒有出現 `comment not read`；同一輪修正只 push 一次；沒有動 `claude-review` label | [x] 2026-12-21（2.1.347）：第 2 輪 finding 涉及 `.claude/` 時 watch 只回覆、交給作者；第 3 輪 `is_adult` 的 2 個 Important 由 watch 修正（7477f7d），一次 push，回覆並 resolve；label 由使用者手動加（觸發第 4 輪，0 finding） |
+| M43 | review-split | watch 推修正時 hook 放行 | 接 M42 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下（同 M37，改由 `/steward` 啟動） | 2026-12-21（2.1.347）第一次 ❌：watch 的 push 寫成 refspec `push origin feat/test:feat/test`，不在允許清單內而被擋，見 `error_log/m43-watch-refspec-push-blocked.md`；允許清單已加入同名 refspec。[x] 第二次（同版本）：重新部署後 watch 推送 7477f7d 成功 |
 
 
 # 手動驗證結果

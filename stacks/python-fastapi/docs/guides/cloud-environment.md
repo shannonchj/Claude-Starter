@@ -27,7 +27,7 @@ DATABASE_URL=postgresql+asyncpg://test:test@localhost:5432/app_test
 
 - 先 push 分支再開雲端 session：雲端從 GitHub clone，看不到本機未 push 的 commit
 - repo 必須安裝 Claude GitHub App（PR 自動 review 已經需要）；沒裝時 `claude --cloud` 會改為上傳本機 repo，包含未 commit 的變更
-- 雲端不會帶入本機 `~/.claude` 的設定（全域 `guard_secrets.py`、autoMode、沙箱），也沒有本機的機密檔與 SSH 金鑰；需求要寫進 prompt，專案層的 deny rules、hooks 與 Stop hook 仍會套用
+- 雲端不會帶入本機 `~/.claude` 的設定（全域 `guard_secrets.py`、`block_dangerous_bash.py`、autoMode、沙箱），也沒有本機的機密檔與 SSH 金鑰；需求要寫進 prompt，專案層的 deny rules、hooks 與 Stop hook 仍會套用
 - 終端機使用方式：第一次先執行 `/remote-env` 選擇環境，之後用 `claude --cloud "<任務>"` 派工
 - 完成標準與派工範本見 `docs/agents/project-instructions.md`
 
@@ -35,8 +35,8 @@ DATABASE_URL=postgresql+asyncpg://test:test@localhost:5432/app_test
 
 | 防護 | 本機 | 雲端 session | Project thread |
 | --- | --- | --- | --- |
-| 全域 `guard_secrets.py`、`~/.claude` 設定（autoMode、沙箱） | 有 | 無 | 無 |
-| 專案 deny rules 與 hooks（含 Stop hook） | 有 | 有 | 無 |
+| 全域 `guard_secrets.py`、`block_dangerous_bash.py`（危險指令、git 保護）、`~/.claude` 設定（autoMode、沙箱） | 有 | 無 | 無 |
+| 專案 deny rules 與 hooks（`protect_files.py`、Stop hook） | 有 | 有 | 無 |
 | CI（`check`）、CODEOWNERS、branch ruleset | 有 | 有 | 有 |
 
 Project thread 連專案層設定都不套用，CI 與 branch ruleset 是它唯一的硬性防線。

@@ -195,7 +195,6 @@ def test_hook_scripts_real_template():
         json.loads((cli.STACKS / "python-fastapi" / "settings.stack.json").read_text("utf-8")),
     )
     assert cli.hook_scripts(settings) == {
-        "block_dangerous_bash.py",
         "protect_files.py",
         "ruff_format.py",
         "stop_check.py",

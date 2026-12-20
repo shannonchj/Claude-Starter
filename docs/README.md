@@ -21,7 +21,7 @@
 | 產生器合併既有專案的 settings.json、雜物過濾、`--stack` 驗證 | [specs/2026-12-13-generator-merge-settings.md](specs/2026-12-13-generator-merge-settings.md) | 完成 | M29 |
 | 對齊最佳實踐（Stop hook、強制層保護、CI、驗收測試、autoMode、沙箱、雲端範本） | [specs/2026-12-20-align-best-practices.md](specs/2026-12-20-align-best-practices.md) | 完成（Meta 層自我保護待使用者手動處理） | M30–M35 |
 | 交付流程改用內建 `/ship`：`/pre-ship` 把關 commit、steward 規則、check.sh 機密掃描、watch 的 hooksPath 例外 | [specs/2026-12-20-ship-integration.md](specs/2026-12-20-ship-integration.md) | 完成（D1、D2 由 review-split 取代） | M36–M38 |
-| 審查分工：GitHub workflow 正式審查、本地 `/code-review` 選用；`/pre-ship` 改名 `/ship-pr` 延伸到開 PR、watch 用 `/steward +github-actions`、移除 `/review-changes` | [specs/2026-12-20-review-split.md](specs/2026-12-20-review-split.md) | 完成（實測待使用者） | M39–M43 |
+| 審查分工：GitHub workflow 正式審查、本地 `/code-review` 選用；`/pre-ship` 改名 `/ship-pr` 延伸到開 PR、watch 用 `/steward +github-actions`、移除 `/review-changes`、`block_dangerous_bash.py` 移到全域層 | [specs/2026-12-20-review-split.md](specs/2026-12-20-review-split.md) | 完成（實測待使用者） | M39–M43 |
 | 7 Generator `--validate` / `--dry-run` | 尚未規劃（見 template-hardening spec 的 roadmap） | — | — |
 
 ## 其他

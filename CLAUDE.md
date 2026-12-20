@@ -11,13 +11,15 @@
 - 規則的文字只放在一個擁有者，其他位置寫「見 X」：個人偏好在 `user/CLAUDE.md`，專案規則在 `core/CLAUDE.base.md`，流程細節在對應 skill
 - settings 的 deny / ask 與 hook 屬於強制層，可以多層重複
 - 複製到專案的 hook 一定要註冊；不註冊就不複製（選用 hook 用 `--with-*` 參數）
+- 專案層（`core/`、`stacks/`）不可註冊 Bash 的 PreToolUse hook：`/steward` 的 watch 會拒絕啟動；Bash guard 放 `user/hooks/`（`test_project_settings_have_no_bash_pre_tool_hook` 檢查）
+- `.claude/hooks/pre_commit_gate.py` 從 `user/hooks/block_dangerous_bash.py` 載入指令解析；搬移或改名 `user/hooks/` 的腳本前，先請使用者改關卡的路徑，否則所有 Bash 指令都會被擋
 - `user/hooks/guard_secrets.py` 與 `core/.claude/hooks/protect_files.py` 的機密模式要一致（`tests/test_guard_consistency.py` 檢查）
 
 ## 驗證
 - 唯一入口：`uv run python scripts/verify.py verify`（format-check、lint、validate-template、test，最後檢查 user/ 漂移）
 - 單項：`uv run python scripts/verify.py test`、`lint`、`format-check`、`validate-template`
-- commit 關卡：`.claude/hooks/pre_commit_gate.py` 在 Claude 透過 Bash 下的每次 `git commit`（包括 `/steward` watch 期間 Claude 的 commit）前檢查 staged 機密並跑完整 verify；被擋就修正後重試，不要繞過
-- 交付：自己 commit（經過關卡）→ push 並開 PR（使用者同意後）→ 根目錄 workflow 正式審查 → 使用者輸入 `/steward +github-actions` 啟動 watch。不用內建 `/ship`：它一定會在本地再審一次，與 workflow 重複，且它自己的 commit 與 push 不觸發 PreToolUse hooks。`/code-review` 只在使用者自己輸入時執行
+- commit 關卡：`.claude/hooks/pre_commit_gate.py` 在 Claude 透過 Bash 下的每次 `git commit`前檢查 staged 機密並跑完整 verify；被擋就修正後重試，不要繞過
+- 交付：自己 commit（經過關卡）→ push 並開 PR（使用者同意後）→ 根目錄 workflow 正式審查 → 使用者在 session 中要求處理審查意見。本 repo 的 commit 關卡是專案層的 Bash PreToolUse hook，`/steward` 的 watch 會拒絕啟動，所以不用 watch。不用內建 `/ship`：它一定會在本地再審一次，與 workflow 重複，且它自己的 commit 與 push 不觸發 PreToolUse hooks。`/code-review` 只在使用者自己輸入時執行
 - 本機試產生：`uv run claude-starter --target <暫存資料夾>`（讀 repo 內的模板，不用重新安裝）
 
 ## Golden fixture

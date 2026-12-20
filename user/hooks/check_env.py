@@ -91,7 +91,7 @@ def main():
     if launcher.is_file() and shutil.which("sh") is None:
         print(
             "警告：這個專案的安全 hook 需要 sh（Windows 請安裝 Git for Windows 並把 Git\\usr\\bin 加入 PATH），"
-            "目前找不到 sh，block_dangerous_bash / protect_files 不會生效。請提醒使用者先處理再繼續。"
+            "目前找不到 sh，protect_files 等專案 hook 不會生效。請提醒使用者先處理再繼續。"
         )
     if sandbox_enabled():
         for line in sandbox_warnings(project):
