@@ -94,7 +94,9 @@ def git_grep_hits(tmp_path, lines):
     args = ["git", "grep", "-lIE", "--untracked"]
     for p in scan_patterns(CHECK_SCRIPTS[0]):
         args += ["-e", p]
-    out = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, check=False)
+    out = subprocess.run(
+        args, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False
+    )
     assert out.returncode in (0, 1), out.stderr
     return {int(name[1:-4]) for name in out.stdout.split()}
 
@@ -115,7 +117,12 @@ def run_check(tmp_path, stack, files):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(content, encoding="utf-8")
     return subprocess.run(
-        ["sh", "scripts/check.sh"], cwd=tmp_path, capture_output=True, text=True, check=False
+        ["sh", "scripts/check.sh"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
     )
 
 
@@ -160,6 +167,7 @@ def test_not_git_repo_blocks(tmp_path):
         cwd=tmp_path,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
         env={"PATH": "/usr/bin:/bin", "GIT_CEILING_DIRECTORIES": str(tmp_path.parent)},
     )
