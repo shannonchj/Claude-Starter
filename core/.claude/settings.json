@@ -88,17 +88,12 @@
       "Bash(gh api *merge*)"
     ]
   },
+  "skillOverrides": {
+    "ship-local": "off",
+    "code-review": "user-invocable-only"
+  },
   "hooks": {
     "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard block_dangerous_bash.py"
-          }
-        ]
-      },
       {
         "matcher": "Read|Edit|MultiEdit|Write|Grep",
         "hooks": [

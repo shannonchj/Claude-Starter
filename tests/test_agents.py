@@ -63,12 +63,7 @@ def test_read_only_agents_have_no_write_tools():
 
 
 def test_workflow_uses_verifier():
-    review = (REPO / "core" / ".claude" / "skills" / "review-changes" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
     base = (REPO / "core" / "CLAUDE.base.md").read_text(encoding="utf-8")
-    assert "**verifier**" in review
-    assert "Status 非 PASS 時，審查結果不可標為「通過」" in review
     assert "交給 verifier subagent 執行 Quality Gate" in base
 
 
@@ -213,12 +208,11 @@ def test_security_scope_vs_code_reviewer():
     assert "只審安全類別，不重複回報一般正確性與風格問題" in load("security-reviewer")
 
 
-def test_review_uses_security_reviewer_conditionally():
-    text = (REPO / "core" / ".claude" / "skills" / "review-changes" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
-    assert "diff 符合 security-reviewer 觸發條件時另交給 security-reviewer" in text
-    assert "重複項只保留一筆" in text
+def test_reviewers_only_when_named():
+    """日常審查是 GitHub workflow 與使用者輸入的 /code-review；reviewer agent 只在使用者指名時使用。"""
+    for name in ("code-reviewer", "security-reviewer"):
+        assert "只在使用者明確指名委派時使用" in frontmatter(load(name))["description"], name
+    assert "只保留一筆" in load("security-reviewer")
 
 
 def test_third_party_source_delegated_to_researcher():

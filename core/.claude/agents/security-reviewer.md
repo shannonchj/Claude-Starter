@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: 安全審查員。只在變更涉及認證授權、憑證、使用者輸入、查詢、檔案上傳、外部 API、secrets、migration、權限或部署時使用，回報有證據的安全 finding。一般 review 交給 code-reviewer。
+description: 安全審查員。只在使用者明確指名委派時使用，適合變更涉及認證授權、憑證、使用者輸入、查詢、檔案上傳、外部 API、secrets、migration、權限或部署的情況，回報有證據的安全 finding。一般 review 交給 code-reviewer。
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -21,7 +21,7 @@ Bash 只用於 `git diff`、`git log`、`git show` 取得變更範圍，不執�
 - reviewer 判定涉及安全風險的其他變更
 
 ## 與 code-reviewer 的分工
-只審安全類別，不重複回報一般正確性與風格問題。code-reviewer 仍做基本安全檢查；兩者回報同一問題時，`/review-changes` 只保留一筆，以本 agent 的 Severity 為準。
+只審安全類別，不重複回報一般正確性與風格問題。code-reviewer 仍做基本安全檢查；兩者平行執行、回報同一問題時，主對話只保留一筆，以本 agent 的 Severity 為準。
 
 ## 檢查項目
 - Authentication 與 authorization 邊界：每個入口是否檢查身分與權限

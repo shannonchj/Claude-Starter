@@ -1,4 +1,5 @@
 {
+  "skillOverrides": { "ship-local": "off", "code-review": "user-invocable-only" },
   "_comment": "claude-starter repo 自身的設定（meta 層）。core/、stacks/、user/ 是模板，不套用在這個 repo。",
   "permissions": {
     "allow": [

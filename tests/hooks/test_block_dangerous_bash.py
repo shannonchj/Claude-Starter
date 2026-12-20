@@ -3,7 +3,7 @@
 import pytest
 from conftest import REPO, run_hook
 
-HOOK = REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
+HOOK = REPO / "user" / "hooks" / "block_dangerous_bash.py"
 
 # 已知繞過：README「已知限制」逐條列出；strict=True 代表哪天被攔到會提醒更新文件
 KNOWN_GAPS = [
@@ -444,10 +444,14 @@ def test_blocks_heredoc_and_here_string_bodies(command):
     assert bash(command).returncode == 2
 
 
-# ---- 內建 /ship watch：git -c core.hooksPath=/dev/null（選項 B）
+# ---- 內建 /steward（/ship）watch：git -c core.hooksPath=/dev/null（選項 B）
 
 WATCH_ALLOWED = [
     "git -c core.hooksPath=/dev/null push origin feat/x",
+    # watch 實際的寫法（M43 實測：git -c core.hooksPath=/dev/null push origin feat/test:feat/test）
+    "git -c core.hooksPath=/dev/null push origin feat/x:feat/x",
+    "git -c core.hooksPath=/dev/null push origin feat/x:refs/heads/feat/x",
+    "git -c core.hooksPath=/dev/null push origin refs/heads/feat/x:refs/heads/feat/x",
     'git -c core.hooksPath=/dev/null commit -m "fix: x"',
     "git -c core.hooksPath=//./NUL push origin feat/x",
     "git -c core.hooksPath=//./NUL commit -m x",
@@ -530,6 +534,35 @@ def test_watch_blocked_when_hook_file_exists(watch_repo, hook):
         r = watch_in(command, repo, env)
         assert r.returncode == 2, command
         assert "core.hooksPath" in r.stderr
+        # M38：訊息要說明是因為 repo 有 git hook，watch 才不會誤判為 guard 不穩定
+        assert "這個 repo 有 git hook" in r.stderr
+        assert "在 PR 留言交給使用者" in r.stderr
+
+
+@pytest.mark.parametrize("value", [".githooks", ""])
+def test_watch_hooks_path_configured_message_explains_git_hook(watch_repo, value):
+    repo, env, g = watch_repo
+    g("config", "core.hooksPath", value)
+    assert "這個 repo 有 git hook" in watch_in(WATCH_ALLOWED[0], repo, env).stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit --no-verify -m x",
+        "git -c core.hooksPath=/dev/null push --force origin feat/x",
+        "git -c core.hooksPath=.githooks push origin feat/x",
+        "git -c core.hooksPath=/dev/null commit -n -m x",
+        "git -c core.hooksPath=/dev/null push origin main",
+    ],
+)
+def test_non_watch_skip_keeps_generic_message(watch_repo, command):
+    """不是 watch 寫法時維持一般訊息，即使 repo 有 git hook。"""
+    repo, env, _ = watch_repo
+    (repo / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
+    r = watch_in(command, repo, env)
+    assert r.returncode == 2
+    assert "這個 repo 有 git hook" not in r.stderr
 
 
 def test_watch_blocked_when_hooks_dir_has_subdir(watch_repo):
@@ -603,6 +636,19 @@ def test_watch_blocked_when_global_hooks_path_configured(watch_repo, tmp_path):
         "git -c core.hooksPath=/dev/null push git@github.com:o/r.git feat/x",
         "git -c core.hooksPath=/dev/null push https://github.com/o/r.git feat/x",
         "git -c core.hooksPath=/dev/null push ../other feat/x",
+        # refspec：來源與目標都必須是目前分支
+        "git -c core.hooksPath=/dev/null push origin +feat/x:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:+feat/x",
+        "git -c core.hooksPath=/dev/null push origin HEAD:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:feat/other",
+        "git -c core.hooksPath=/dev/null push origin feat/other:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:main",
+        "git -c core.hooksPath=/dev/null push origin feat/x:refs/heads/main",
+        "git -c core.hooksPath=/dev/null push origin :feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:",
+        "git -c core.hooksPath=/dev/null push origin feat/x:feat/x:feat/x",
+        "git -c core.hooksPath=/dev/null push origin feat/x:refs/tags/feat/x",
+        "git -c core.hooksPath=/dev/null push origin 'feat/x:refs/heads/*'",
     ],
 )
 def test_watch_blocked_variants(watch_repo, command):

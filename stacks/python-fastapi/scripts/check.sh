@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 # 機密內容掃描：掃描工作區已追蹤與未追蹤（未被 .gitignore 忽略）的檔案，只印檔名（不把機密印進 log）。
-# 內建 /ship 自己的 commit 與 push 不經任何 hook，所以要在 /ship 之前跑（/pre-ship 會跑）才擋得住；
+# /ship-pr 在 commit 前會跑這支，這是 push 前擋得住機密內容的一步；
 # CI 也跑這支，但那時已經 push，只能偵測、機密要立即撤銷。
 # 模式與 claude-starter 的 pre_commit_gate.py SECRET_CONTENT 一致（\b 改寫成前後字元類別），不可放寬。
 # 測試資料需要假 token 時，把路徑加進 SECRET_SCAN_EXCLUDE（以空白分隔的 pathspec），不要改模式。

@@ -48,10 +48,10 @@
 | 開發規範、文件同步對照、回報格式 | `docs/guides/ai-coding-guidelines.md` |
 | 目前進度（長任務開始時讀） | `docs/progress.md` |
 | 規格、ADR、文件索引 | `docs/specs/`、`docs/decisions/`、`docs/README.md` |
-| PR review 規則（`/review-changes` 與 GitHub review 共用） | `REVIEW.md` |
+| PR review 規則（GitHub workflow 的正式審查與本地選用的 `/code-review` 共用） | `REVIEW.md` |
 | 權限、sandbox、hook 的安全定位與限制 | `docs/security/security-model.md`、`.claude/hooks/README.md` |
-| 交付：`/pre-ship`（範圍、機密內容、Quality Gate、commit）→ 使用者輸入內建 `/ship`（push、開 PR、審查、watch） | `.claude/skills/pre-ship/SKILL.md` |
-| `/ship` watch 修 CI、回審查時的規則 | `.claude/skills/steward/SKILL.md` |
+| 交付：`/ship-pr`（範圍、機密內容、Quality Gate、commit、push、開 PR）→ GitHub workflow 正式審查 → 使用者輸入 `/steward +github-actions`（watch）；不用內建 `/ship` | `.claude/skills/ship-pr/SKILL.md` |
+| watch 修 CI、處理審查意見時的規則 | `.claude/skills/steward/SKILL.md` |
 | 實際啟動應用驗證、手動驗收條件 | `/verify-app`（`.claude/skills/verify-app/SKILL.md`） |
 | 交給雲端 session 或 Project thread | `docs/agents/project-instructions.md`、`docs/guides/cloud-environment.md`（技術棧提供） |
 | **新增或搬移任何文件** | 先看 `docs/README.md`「目錄與放置規則」：依用途放子資料夾、kebab-case、不放 `docs/` 根目錄，並更新索引與本表 |
@@ -80,3 +80,4 @@
 - 長任務開始時讀 `docs/progress.md`，告一段落用 `/progress` 更新；大範圍搜尋交給 researcher subagent
 - 大範圍查第三方套件原始碼（`.venv/`、`node_modules/` 等）交給 researcher subagent，只回傳結論；主對話不自己逐檔閱讀
 - 委派 subagent 依 `docs/agents/`：委派格式見 task contract，平行與選用規則見 delegation guidelines
+- 審查：正式審查在 PR 上由 GitHub workflow 進行；commit 前想先看時由使用者自己輸入 `/code-review`，Claude 不主動審查。`/code-review` 不審尚未追蹤的新檔，要審新檔時用 `/code-review <path>` 或先 `git add -N <file>`

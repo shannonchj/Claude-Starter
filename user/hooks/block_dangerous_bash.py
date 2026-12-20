@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
+"""全域 PreToolUse hook (Bash)：攔截常見危險指令。exit 2 = 阻擋，stderr 內容會回饋給 Claude。
 
-這是 heuristic guard，不是 sandbox，已知繞過方式見同目錄 README.md。
+由 `scripts/install_user.py` 安裝到 ~/.claude/hooks/，用絕對路徑的 Python 直接執行（不經過 sh），只用標準庫。
+放在全域層而不是專案層：專案 `.claude/settings.json` 註冊 Bash 的 PreToolUse hook 時，內建 /steward 的
+watch 會拒絕啟動（腳本在 checkout 裡，合併 PR 就可能改掉它）。
+這是 heuristic guard，不是 sandbox，已知繞過方式見 core/.claude/hooks/README.md。
 - git commit 相關判斷（main/master 上 commit、--no-verify、commit -n）：先用 shlex 切 token 再判斷
-- 內建 /ship watch 的 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`：只在 repo 沒有任何
+- 內建 /steward（/ship）watch 的 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`：只在 repo 沒有任何
   git hook（core.hooksPath 未設定、hooks 資料夾只有 *.sample）時不算跳過 hooks；其他規則照常
 - 其他規則：regex 比對命令字串
 輸入無法解析時 fail-closed（exit 2）；注意其他非 0 exit code 在 Claude Code 中會被當成放行。
@@ -70,7 +73,7 @@ SAFE_GIT_ENV = {
 }
 GIT_ENV_ASSIGNMENT = re.compile(r"^(GIT_[A-Za-z0-9_]*)=")
 HOOK_SUBCOMMANDS = ("commit", "push")
-# 內建 /ship watch 期間 Claude 的 git 指令寫法（code.claude.com/docs/en/ship-command）。
+# 內建 /steward（/ship）watch 期間 Claude 的 git 指令寫法（code.claude.com/docs/en/ship-command）。
 # 只在整個命令恰好是 `git -c core.hooksPath=<null> <子命令> ...`、且 cwd 的 repo 沒有任何 git hook
 # 會被跳過時放行；其他規則（main 上 commit、force push、--no-verify 等）照常檢查
 WATCH_HOOKS_PATHS = ("core.hooksPath=/dev/null", "core.hooksPath=//./NUL")
@@ -284,7 +287,7 @@ def overrides_hooks_path(call):
 
 
 def skips_hooks(call, null_hooks_ok=False):
-    """null_hooks_ok：已確認是 /ship watch 寫法且 repo 沒有 git hook，hooksPath 不算跳過。"""
+    """null_hooks_ok：已確認是 watch 寫法且 repo 沒有 git hook，hooksPath 不算跳過。"""
     if call.subcommand in ("commit", "push") and overrides_hooks_path(call) and not null_hooks_ok:
         return True  # -c core.hooksPath=... 等同 --no-verify
     if call.subcommand == "commit":
@@ -398,8 +401,10 @@ def is_protected_name(name):
 def watch_push_is_safe(args, cwd):
     """watch 的 push 只在確定會推到「遠端同名的目前分支」時放行（列舉安全的一方）：
 
-    - 寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`；
-      不帶任何選項，remote 只能是名稱（英數、`.`、`_`、`-`），目標必須等於目前分支
+    - 寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`，
+      或 refspec `push <remote> <目前分支>:<目前分支>`（watch 實際的寫法；冒號兩邊各自可寫成 refs/heads/<目前分支>）；
+      不帶任何選項，remote 只能是名稱（英數、`.`、`_`、`-`），來源與目標都必須等於目前分支
+      （`+` 開頭、`HEAD:`、兩邊不同名都不放行）
     - 目前分支存在（非 detached HEAD）且不是 main / master（含 `heads/main` 這類寫法）
     - 沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 simple / current
       （不寫目標時才會推到同名分支；upstream、matching 可能推到 main）
@@ -411,8 +416,11 @@ def watch_push_is_safe(args, cwd):
     branch = current_branch(cwd)
     if branch is None or is_protected_name(branch):
         return False
-    if len(args) == 2 and args[1] not in (branch, "refs/heads/" + branch):
-        return False
+    names = (branch, "refs/heads/" + branch)
+    if len(args) == 2:
+        source, colon, destination = args[1].partition(":")
+        if source not in names or (colon and destination not in names):
+            return False
     if has_push_mapping(cwd):
         return False
     known, push_default = git_config_value(cwd, "push.default")
@@ -517,11 +525,24 @@ def main():
             "不支援在命令中以 -c 定義 git alias（無法確認實際執行的子命令）；請直接寫出子命令",
             command,
         )
-    watch = watch_form(command)
-    if watch is not None and git_hooks_may_run(data.get("cwd")):
-        watch = None
     cwd = data.get("cwd")
+    watch = watch_form(command)
+    hooked_watch = None
+    if watch is not None and git_hooks_may_run(cwd):
+        hooked_watch, watch = watch, None
     if any(skips_hooks(c, is_watch_call(c, watch, cwd)) for c in calls):
+        # 沒有 git hook 就會放行的 watch 寫法：說明原因，watch 才不會誤判為 guard 不穩定（M38）
+        if hooked_watch is not None and all(
+            is_watch_call(c, hooked_watch, cwd) and not skips_hooks(c, True)
+            for c in calls
+            if skips_hooks(c, False)
+        ):
+            block(
+                "這個 repo 有 git hook（.git/hooks 下有非 *.sample 的檔案，或設定了 core.hooksPath），"
+                "watch 不能用 -c core.hooksPath 跳過；沒有 git hook 時才放行。"
+                "請不要換寫法重試，把修正留在本機，並在 PR 留言交給使用者處理",
+                command,
+            )
         block(
             "禁止 --no-verify / git commit -n / -c core.hooksPath 跳過 git hooks；請修正 hook 回報的問題。"
             "若只是 commit 訊息提到這些文字，請用 Write 工具把訊息寫進檔案，再 `git commit -F <檔案>`",

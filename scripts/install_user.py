@@ -14,7 +14,7 @@
 
 settings.json 只合併三件事：permissions.deny（聯集）、autoMode 的 environment / allow / soft_deny /
 hard_deny（各自去重聯集，第一項固定為 "$defaults"），以及本工具管理的 hooks（指令含 guard_secrets.py、
-check_env.py 的 entry 先移除再加入）。model、theme、statusLine、其他 hooks 等保留不動。
+block_dangerous_bash.py、check_env.py 的 entry 先移除再加入）。model、theme、statusLine、其他 hooks 等保留不動。
 `{{PYTHON}}`、`{{CLAUDE_HOME}}` 在部署時換成絕對路徑（workspace 的 settings.json 也一樣）。
 
 install 寫入前會顯示 diff，並把會被修改的檔案備份到 <claude_home>/backup-<YYYYMMDD-HHMMSS>/；
@@ -39,7 +39,7 @@ USER = REPO / "user"
 STATE_FILE = "claude-starter.json"
 # 個人 Workspace 資料夾層的正本；含個人資料夾結構，不進 git（見 .gitignore）
 WORKSPACE_SRC = USER / "workspace"
-MANAGED_SCRIPTS = ("guard_secrets.py", "check_env.py")
+MANAGED_SCRIPTS = ("guard_secrets.py", "block_dangerous_bash.py", "check_env.py")
 AUTO_MODE_LISTS = ("environment", "allow", "soft_deny", "hard_deny")
 DEFAULTS = "$defaults"
 SANDBOX_FILE = USER / "settings.sandbox.json"

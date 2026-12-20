@@ -14,7 +14,7 @@ claude-starter/
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
-│   ├── REVIEW.md                 # PR review 規則（/review-changes 與 GitHub review 共用，含 review-scope）
+│   ├── REVIEW.md                 # PR review 規則（GitHub workflow 正式審查與本地選用的 /code-review 共用，含 review-scope）
 │   ├── .gitignore                # 通用忽略規則（與目標專案既有 .gitignore 合併）
 │   ├── .mcp.json                 # MCP 伺服器設定（預設空）
 │   ├── .github/
@@ -23,26 +23,24 @@ claude-starter/
 │   │       ├── review_plan.py            # 依 review-scope 決定要審的檔案、切分片、增量輪次
 │   │       └── review_summary.py         # 彙整結果、留 inline comment、覆蓋率閘門
 │   ├── .claude/
-│   │   ├── settings.json         # 通用權限 + 安全 hooks
+│   │   ├── settings.json         # 通用權限 + 安全 hooks + skillOverrides（關掉內建 /ship、/code-review 只能自己輸入）
 │   │   ├── settings.local.json.example  # 個人設定範例（選用 hooks 的註冊方式）
 │   │   ├── hooks/
 │   │   │   ├── run_hook.sh               # 跨平台 Python 啟動器（guard fail-closed / soft 放行）
-│   │   │   ├── block_dangerous_bash.py   # 擋 rm -rf、push main、force push…
 │   │   │   ├── protect_files.py          # 擋讀寫機密檔（模式與全域 guard_secrets.py 一致）、擋手改 lockfile
 │   │   │   ├── session_start.py          # 選用：--with-session-start 才複製
 │   │   │   └── notify.py                 # 選用：--with-notify 才複製（不支援 Windows）
 │   │   ├── skills/
 │   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
-│   │   │   ├── review-changes/SKILL.md   # /review-changes 交給 code-reviewer、verifier（必要時 security-reviewer）
-│   │   │   ├── pre-ship/SKILL.md         # /pre-ship 內建 /ship 之前的 commit 把關：範圍、機密內容、Quality Gate → commit
-│   │   │   ├── steward/SKILL.md          # 內建 /ship watch（與 PR Steward）讀的 repo 規則，不是指令
+│   │   │   ├── ship-pr/SKILL.md          # /ship-pr 交付到開 PR：範圍、機密內容、Quality Gate → commit → push → 開 PR
+│   │   │   ├── steward/SKILL.md          # 內建 /steward watch（與 PR Steward）讀的 repo 規則，不是指令
 │   │   │   ├── progress/SKILL.md         # /progress 更新進度檔（跨 session 記憶）
 │   │   │   └── verify-app/SKILL.md       # /verify-app 實際啟動應用、走一次真實流程並貼出輸出（避開內建 /verify）
 │   │   └── agents/
 │   │       ├── architect.md              # 唯讀架構調查與方案比較（條件式）
-│   │       ├── code-reviewer.md          # 唯讀審查
+│   │       ├── code-reviewer.md          # 唯讀審查（使用者指名時才委派）
 │   │       ├── researcher.md             # 唯讀搜尋，只回報結論
-│   │       ├── security-reviewer.md      # 唯讀安全審查（高風險變更才啟動）
+│   │       ├── security-reviewer.md      # 唯讀安全審查（使用者指名時才委派）
 │   │       ├── test-writer.md            # 撰寫測試
 │   │       └── verifier.md               # 唯讀執行 Quality Gate，回報 PASS/FAIL/BLOCKED/NOT RUN
 │   └── docs/
@@ -78,6 +76,7 @@ claude-starter/
 │   ├── settings.sandbox.json     # OS 沙箱設定（只在 macOS / Linux 合併；--no-sandbox 略過）
 │   ├── hooks/
 │   │   ├── guard_secrets.py      # 全域機密保護（檔案工具與 Bash / PowerShell 指令），不依賴 sh
+│   │   ├── block_dangerous_bash.py  # 全域危險指令 guard：rm -rf、push main、force push、main 上 commit…（放全域才不會擋 /steward）
 │   │   └── check_env.py          # SessionStart：找不到 sh、沙箱缺 bwrap / socat、SSH remote 時警告
 │   └── workspace/                # Workspace 資料夾層（Work、Sandbox、Notes、Data），--workspace 時部署；不進 git，只留在本機
 ├── scripts/
@@ -90,7 +89,7 @@ claude-starter/
 
 | 層 | 位置 | 放什麼 |
 |---|---|---|
-| 全域 | `user/` → `~/.claude/` | 個人偏好（語言、溝通、工作習慣）、全域機密 deny 與 `guard_secrets.py` |
+| 全域 | `user/` → `~/.claude/` | 個人偏好（語言、溝通、工作習慣）、全域機密 deny、`guard_secrets.py` 與 `block_dangerous_bash.py` |
 | Workspace 資料夾 | `user/workspace/` → `<Workspace>/…` | 資料夾性質的約束（Work 不外流、Sandbox 放寬、Notes 不改原文、Data 原始資料唯讀） |
 | 專案共用 | `core/` | 專案核心規則、Git 規範、Quality Gate 格式、安全 hooks、skills、agents |
 | 技術棧 | `stacks/<stack>/` | 環境指令、框架規則、路徑範圍 rules、stack agent、格式化 hook |
@@ -194,31 +193,37 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 | 測試 | 請 test-writer agent 補測試，或在計畫中採 TDD |
 | 驗證 | verifier agent 執行 `scripts/check.sh`，PASS 才算完成；`/verify-app` 實際啟動應用並執行手動驗收條件 |
 | 雲端 / Projects | 依 `docs/guides/cloud-environment.md` 設定雲端環境；Project 用 `docs/agents/project-instructions.md` 的指示與派工範本 |
-| 審查 | `/review-changes` |
-| 交付 | `/pre-ship` → 內建 `/ship`，見下方「交付流程」 |
+| 審查 | 正式審查在 PR 上由 GitHub workflow 進行；commit 前想先看時自己輸入 `/code-review`（選用） |
+| 交付 | `/ship-pr` → `/steward +github-actions`，見下方「交付流程」 |
 | 記錄 | 任務告一段落時 `/progress`；新 session 開頭請 Claude 讀 `docs/progress.md` |
 
-## 交付流程：`/pre-ship` → `/ship`
+## 交付流程：`/ship-pr` → `/steward +github-actions`
 
-兩個指令前後使用，功能不重疊：
-
-| 指令 | 做什麼 | 不做什麼 |
+| 階段 | 做法 | 負責 |
 |---|---|---|
-| `/pre-ship`（本模板的 skill） | 確認要送出的檔案範圍並等你同意 → 檢查機密路徑與 diff 內容 → 跑 `scripts/check.sh` → 以明確路徑 stage 並 commit → 確認工作區乾淨 | push、開 PR |
-| `/ship`（Claude Code 內建） | push → 開 PR → `/code-review` → watch 最多 7 天（修 CI、回留言、解衝突、推修正，規則見 `.claude/skills/steward/SKILL.md`） | 合併（由你決定） |
+| commit 前（選用） | `/code-review`，想先看一下時才跑 | 你自己輸入 |
+| commit、push、開 PR | `/ship-pr`：確認範圍並等你同意 → 檢查機密路徑與 diff 內容 → 跑 `scripts/check.sh` → 以明確路徑 commit → push → `gh pr create` | 本模板的 skill |
+| 正式審查 | `.github/workflows/claude-code-review.yml`（PR 開啟與每次 push 觸發，自動最多 3 輪） | GitHub workflow |
+| 修 CI 與審查意見 | `/steward +github-actions`：只開 watch（最多 7 天），不在本地審查；規則見 `.claude/skills/steward/SKILL.md` | 你自己輸入 |
+| 合併 | — | 你 |
 
-為什麼要分兩段：內建 `/ship` 會把工作區**所有**未提交的變更一起 commit，判斷機密只看檔名，它自己的 commit 與 push 也不經過 PreToolUse hooks；公開 repo 中它不會自己 commit。所以先用 `/pre-ship` 把關並 commit，`/ship` 接手時只剩 push 與 PR。
+為什麼不用內建 `/ship`：它開 PR 後一定會在本地跑一次 `/code-review`（沒有參數可以跳過），與 GitHub workflow 重複；而且它會把工作區所有未提交的變更一起 commit，判斷機密只看檔名。模板的 `skillOverrides` 把它關掉（`ship-local: off`）。
+
+為什麼 watch 要加 `+github-actions`：workflow 的 inline comment 與摘要由 `github-actions[bot]` 發出，watch 預設只處理有 write 權限的人與 Claude 的 bot 的留言，不加就讀不到正式審查的 findings（GitHub 上填 username，不加 `[bot]`）。
 
 使用方式：
 
-1. 在功能分支完成修改（在 main 上時 `/pre-ship` 會提議分支名稱，同意後才建立）
-2. 輸入 `/pre-ship`（可加 commit 的補充說明）
-3. 檢查 Claude 列出的範圍：分支、要 stage 的檔案、commit 訊息草稿。回「照此範圍執行」才會開始寫入；要增減檔案就直接說，它會重新列出再問一次
-4. Claude 依序 stage → 顯示 staged diff → 跑 Quality Gate（失敗會先修正）→ commit
-5. 工作區還有未提交檔案時，Claude 會列出來並給你 `git stash push -u -- <file>`，請**自己**執行（否則 `/ship` 會把它們一起 commit）
-6. 看到「下一步：輸入 `/ship`」後輸入 `/ship`，等 PR 開好、審查與 watch 結束後自己決定是否合併
+1. 在功能分支完成修改（在 main 上時 `/ship-pr` 會提議分支名稱，同意後才建立）
+2. 選用：輸入 `/code-review` 先看一下（不審尚未追蹤的新檔；要審新檔時用 `/code-review <path>` 或先 `git add -N <file>`）
+3. 輸入 `/ship-pr`（可加 commit 的補充說明）
+4. 檢查 Claude 列出的範圍：分支、要 stage 的檔案、commit 訊息草稿、push 目標、PR 標題與描述。回「照此範圍執行」才會開始寫入；要調整就直接說，它會重新列出再問一次
+5. Claude 依序 stage → 顯示 staged diff → 跑 Quality Gate（失敗會先修正）→ commit → push → 開 PR（`gh pr create` 會再經過 permission 詢問）
+6. 工作區還有未提交檔案時，Claude 會列出來並給你 `git stash push -u -- <file>`，請**自己**執行（避免 watch 推修正時混進去）
+7. 看到 PR 連結後輸入 `/steward +github-actions`；正式審查約 3 分鐘後在 PR 上開始，watch 結束後自己決定是否合併
 
-前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（`block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
+前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（全域的 `block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
+
+watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse hook，否則 `/steward` 拒絕啟動。所以危險指令 guard `block_dangerous_bash.py` 放在全域層，每台電腦要先執行一次 `scripts/install_user.py install`。
 
 ## 新增技術棧
 
@@ -238,7 +243,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 
 `CLAUDE.md` 等其他檔案的模板更新不會自動進入既有專案，需要時手動合併，例如：
 
-- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/pre-ship`、verifier 都依賴它）
+- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/ship-pr`、verifier 都依賴它）
 - python-fastapi 的 Quality Gate ruff 指令改為只檢查 `app tests`（不要用 `.`：會依專案設定檢查並改寫 `.claude/hooks`）
 - skill 改名：`.claude/skills/ship/` → `ship-pr/`、`review/` → `review-changes/`（同步修改 SKILL.md 的 `name:` 與 CLAUDE.md 中的指令名稱）；舊名稱與 Claude Code 內建的 `/ship`、`/review` 衝突，自訂版本不會載入
 - 交付流程改為 `/pre-ship` → 內建 `/ship`（2026-12-20）：
@@ -246,7 +251,16 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
   - `scripts/check.sh` 最前面加上機密內容掃描（從新模板複製；若已自訂，把掃描段落貼到 `cd` 之後）
   - `.claude/hooks/block_dangerous_bash.py` 換成新版（watch 的 `core.hooksPath=/dev/null` 例外）
   - CLAUDE.md「需要時再讀的文件」的交付列改成新模板的兩列（`/pre-ship`、`steward`）
-- `block_dangerous_bash.py` 新增「在 main / master 上 commit 就阻擋」：把 `core/.claude/hooks/block_dangerous_bash.py` 複製到專案的 `.claude/hooks/`（已註冊，不用改 settings）
+- 審查分工改為「GitHub workflow 正式審查、本地 `/code-review` 選用」，交付改為 `/ship-pr` → `/steward +github-actions`（2026-12-20）：
+  - 刪除 `.claude/skills/pre-ship/` 與 `.claude/skills/review-changes/`，從新模板複製 `.claude/skills/ship-pr/`，並更新 `.claude/skills/steward/SKILL.md`
+  - 重新執行 `claude-starter` 會把 `skillOverrides`（`ship-local: off`、`code-review: user-invocable-only`）逐項合併進 `.claude/settings.json`，既有的同名項目保留
+  - `.claude/agents/code-reviewer.md`、`security-reviewer.md` 的 description 改為「使用者指名時才委派」
+  - CLAUDE.md：「需要時再讀的文件」的 REVIEW.md 列與交付列換成新模板版本，「工作方式」加上審查那一行；`REVIEW.md` 開頭「本檔同時供…」一句換成新版
+- `block_dangerous_bash.py` 移到全域層（2026-12-21；專案層的 Bash hook 會讓 `/steward` 拒絕啟動）：
+  - 先在 claude-starter repo 執行 `scripts/install_user.py install`，再對專案重跑 `claude-starter`：偵測到全域已部署時，會從專案 `.claude/settings.json` 移除舊的 `block_dangerous_bash.py` 註冊；全域未部署時保留並警告
+  - 之後可手動刪除專案的 `.claude/hooks/block_dangerous_bash.py`（產生器不刪檔）
+  - 重跑不會覆蓋既有文件，要從新模板手動複製（否則文件仍寫著專案層有 guard）：`core/.claude/hooks/README.md` → `.claude/hooks/README.md`、`core/docs/security/security-model.md` → `docs/security/security-model.md`、`stacks/<stack>/docs/guides/cloud-environment.md` → `docs/guides/cloud-environment.md`
+- `block_dangerous_bash.py` 新增「在 main / master 上 commit 就阻擋」（2026-12-21 起改為全域層，見上一項）
 - 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
 
 ## 開發 Starter 本身

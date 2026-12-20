@@ -67,7 +67,10 @@ def test_install_merges_and_keeps_existing(home):
     assert s["hooks"]["Stop"] == EXISTING["hooks"]["Stop"]
     pre = s["hooks"]["PreToolUse"]
     assert pre[0]["hooks"][0]["command"] == "orca.exe"
-    guard = pre[1]["hooks"][0]["command"]
+    bash_guard = pre[1]["hooks"][0]["command"]
+    assert pre[1]["matcher"] == "Bash"
+    assert bash_guard == f'"{PY}" -X utf8 "{iu.posix(home)}/hooks/block_dangerous_bash.py"'
+    guard = pre[2]["hooks"][0]["command"]
     assert guard == f'"{PY}" -X utf8 "{iu.posix(home)}/hooks/guard_secrets.py"'
     assert "{{" not in json.dumps(s)
     assert "SessionStart" in s["hooks"]
@@ -79,6 +82,7 @@ def test_install_copies_files_and_backs_up(home):
         REPO / "user" / "CLAUDE.md"
     ).read_text(encoding="utf-8")
     assert (home / "hooks" / "guard_secrets.py").is_file()
+    assert (home / "hooks" / "block_dangerous_bash.py").is_file()
     assert (home / "hooks" / "check_env.py").is_file()
     backups = list(home.glob("backup-*"))
     assert len(backups) == 1
@@ -92,15 +96,16 @@ def test_install_idempotent(home):
     assert iu.planned_changes(PY, home) == []
     run(home)
     assert settings(home) == first
-    assert len(settings(home)["hooks"]["PreToolUse"]) == 2
+    assert len(settings(home)["hooks"]["PreToolUse"]) == 3
 
 
 def test_python_change_replaces_managed_hook(home):
     run(home)
     iu.main(["install", "--yes", "--claude-home", str(home), "--python", "D:/py/python.exe"])
     pre = settings(home)["hooks"]["PreToolUse"]
-    assert len(pre) == 2
+    assert len(pre) == 3
     assert "D:/py/python.exe" in pre[1]["hooks"][0]["command"]
+    assert "D:/py/python.exe" in pre[2]["hooks"][0]["command"]
 
 
 def test_diff_does_not_write(home, capsys):

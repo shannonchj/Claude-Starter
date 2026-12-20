@@ -82,6 +82,8 @@
 
 `.github/workflows/claude-code-review.yml` 在同 repo、非 draft 的 PR 上執行 Claude review，用 `CLAUDE_CODE_OAUTH_TOKEN`（需在 repo secrets 設定），規則讀 base 分支的 `REVIEW.md` 與 `CLAUDE.md`，所以 `REVIEW.md` 要合併進 main 後才生效。每個 PR 最多自動跑 3 輪，之後由人判斷；要再跑一輪時，在 PR 加上 label `claude-review`（再跑要先移除再加回）。
 
+這是 PR 的正式審查；本地 `/code-review` 只在 commit 前想先看時由使用者自己輸入，內建 `/ship` 因為一定會在本地再審一次而由 `skillOverrides` 關閉。inline comment 與 summary 由 `github-actions[bot]` 發出，watch 預設不處理它的留言，所以 PR 開好後要輸入 `/steward +github-actions`（GitHub 上填 username，不加 `[bot]`）；watch 會把同一輪的修正合併成一次 push，因為每次 push 都會觸發新的一輪。
+
 流程分三個 job：
 - `plan`：`.github/scripts/review_plan.py` 依 base `REVIEW.md` 的 `review-scope` 決定要審的檔案並切成分片。第 2 輪起只審上一輪之後改過的檔案，加上先前未審的檔案（進度記在 summary 的 `claude-review-state` 標記）。上一輪審過、之後又改的檔案，只給上一輪之後的 diff；先前未審、或上一輪之後才加入 PR 的檔案，給對 base 的完整 diff。上一輪的 commit 不在目前歷史裡（force-push、rebase）時，整輪改回完整審查。改動少於 200 行的分片會併入相鄰分片（每片有固定開銷），合併後檔案數可超出上限 2 個；含第 1、2 層檔案的分片照深審處理。由 push 觸發時先等 3 分鐘（`PUSH_DEBOUNCE_SECONDS`），期間再 push 會取消這一輪，避免連續 push 重複花用量。
 - `review`：每個分片一個 matrix job，Claude 只讀、不留言，以 structured output 回報審完、部分審完的檔案與發現。只有第 3、4 層檔案的分片用 Sonnet，其餘用 action 預設模型。各分片從 `plan.json` 的 `pr_files`（PR 對 base 改到的全部檔案，增量輪也是全部）看整個 PR，用 `git diff` 讀其他分片的改動、用 Grep 查改動或刪除的 symbol 還有誰在用；文件同步也依此判斷。發現只留在自己分片檔案的行上。

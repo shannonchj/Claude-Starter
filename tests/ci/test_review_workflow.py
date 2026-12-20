@@ -143,7 +143,7 @@ def test_root_review_scope_tiers():
         "tests/ci/test_review_plan.py": "3",
         "core/docs/guides/ai-coding-guidelines.md": "4",
         "docs/specs/x.md": "4",
-        "core/.claude/skills/review-changes/SKILL.md": "2",
+        "core/.claude/skills/ship-pr/SKILL.md": "2",
         "core/REVIEW.md": "2",
         "stacks/python-fastapi/settings.stack.json": "2",
         "README.md": "4",

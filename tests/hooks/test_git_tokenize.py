@@ -9,7 +9,7 @@ import shlex
 import pytest
 from conftest import REPO
 
-HOOK = REPO / "core" / ".claude" / "hooks" / "block_dangerous_bash.py"
+HOOK = REPO / "user" / "hooks" / "block_dangerous_bash.py"
 
 
 def _load():

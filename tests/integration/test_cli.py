@@ -6,12 +6,20 @@ from pathlib import Path
 import pytest
 from conftest import REPO, cli, write
 
+
+@pytest.fixture(autouse=True)
+def isolated_user_settings(tmp_path, monkeypatch):
+    """產生器會讀使用者層 settings 判斷全域 hook 是否已部署；測試一律指向 tmp，不讀真實的 ~/.claude。"""
+    home = tmp_path / "claude-home"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    return home
+
+
 REAL_FILES = [
     "CLAUDE.md",
     "REVIEW.md",
     ".gitignore",
     ".claude/settings.json",
-    ".claude/hooks/block_dangerous_bash.py",
     ".claude/hooks/protect_files.py",
     ".claude/hooks/ruff_format.py",
     ".claude/hooks/stop_check.py",
@@ -25,8 +33,7 @@ REAL_FILES = [
     ".claude/settings.local.json.example",
     ".claude/skills/plan-feature/SKILL.md",
     ".claude/skills/progress/SKILL.md",
-    ".claude/skills/review-changes/SKILL.md",
-    ".claude/skills/pre-ship/SKILL.md",
+    ".claude/skills/ship-pr/SKILL.md",
     ".claude/skills/steward/SKILL.md",
     ".claude/agents/verifier.md",
     ".claude/agents/architect.md",
@@ -86,7 +93,10 @@ def test_apply_default_stack_real_templates(real_target):
 
 def test_generated_settings_valid(real_target):
     settings = json.loads((real_target / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert len(settings["hooks"]["PreToolUse"]) == 2
+    assert len(settings["hooks"]["PreToolUse"]) == 1
+    # 專案層不可有 Bash 的 PreToolUse hook：內建 /steward 的 watch 會拒絕啟動
+    assert not [e for e in settings["hooks"]["PreToolUse"] if "Bash" in e.get("matcher", "")]
+    assert not (real_target / ".claude" / "hooks" / "block_dangerous_bash.py").exists()
     assert len(settings["hooks"]["PostToolUse"]) == 1
     assert (real_target / ".claude" / "hooks" / "run_hook.sh").is_file()
     for _, h in hook_commands(settings):
@@ -383,21 +393,98 @@ def test_existing_settings_registers_hooks(tmp_path):
     settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert settings["permissions"]["allow"][0] == "Bash(make:*)"
     scripts = [hook_script(h) for _, h in hook_commands(settings)]
-    for script in ("block_dangerous_bash.py", "protect_files.py", "ruff_format.py"):
+    for script in ("protect_files.py", "ruff_format.py"):
         assert scripts.count(script) == 1, script
+    assert "block_dangerous_bash.py" not in scripts
     assert "Bash(git add .)" in settings["permissions"]["deny"]
 
 
-def test_existing_old_format_hooks_replaced(tmp_path):
-    target = tmp_path / "proj"
-    old = 'python3 -X utf8 "$CLAUDE_PROJECT_DIR"/.claude/hooks/block_dangerous_bash.py'
+OLD_BASH_FORMATS = [
+    'python3 -X utf8 "$CLAUDE_PROJECT_DIR"/.claude/hooks/block_dangerous_bash.py',
+    'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh guard block_dangerous_bash.py',
+]
+
+
+def existing_with_bash_hook(target, command):
     write(
         target / ".claude" / "settings.json",
         json.dumps(
             {
                 "hooks": {
                     "PreToolUse": [
-                        {"matcher": "Bash", "hooks": [{"type": "command", "command": old}]}
+                        {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}
+                    ]
+                }
+            }
+        ),
+    )
+
+
+def deploy_global_guard(home):
+    command = '"/usr/bin/python3" -X utf8 "' + str(home) + '/hooks/block_dangerous_bash.py"'
+    write(
+        home / "settings.json",
+        json.dumps(
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}
+                    ]
+                }
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize("old", OLD_BASH_FORMATS)
+def test_retired_bash_hook_removed_when_global_deployed(
+    tmp_path, isolated_user_settings, capsys, old
+):
+    target = tmp_path / "proj"
+    existing_with_bash_hook(target, old)
+    deploy_global_guard(isolated_user_settings)
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "block_dangerous_bash.py" not in {hook_script(h) for _, h in hook_commands(settings)}
+    assert not [e for e in settings["hooks"]["PreToolUse"] if e.get("matcher") == "Bash"]
+    assert "移除專案層註冊：block_dangerous_bash.py" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("old", OLD_BASH_FORMATS)
+def test_retired_bash_hook_kept_without_global(tmp_path, capsys, old):
+    """全域層沒部署時保留專案層的 guard（多擋），並警告 watch 無法啟動。"""
+    target = tmp_path / "proj"
+    existing_with_bash_hook(target, old)
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert old in [h["command"] for _, h in hook_commands(settings)]
+    err = capsys.readouterr().err
+    assert "保留專案層的 block_dangerous_bash.py" in err and "install_user.py install" in err
+
+
+def test_retired_bash_hook_kept_when_user_settings_invalid(tmp_path, isolated_user_settings):
+    target = tmp_path / "proj"
+    existing_with_bash_hook(target, OLD_BASH_FORMATS[1])
+    write(isolated_user_settings / "settings.json", "{not json")
+    assert cli.main(["--target", str(target)]) == 0
+    settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert OLD_BASH_FORMATS[1] in [h["command"] for _, h in hook_commands(settings)]
+
+
+def test_global_hook_with_project_dir_does_not_count(tmp_path, isolated_user_settings):
+    """使用者層的指令若仍指向 $CLAUDE_PROJECT_DIR，不算全域部署。"""
+    target = tmp_path / "proj"
+    existing_with_bash_hook(target, OLD_BASH_FORMATS[1])
+    write(
+        isolated_user_settings / "settings.json",
+        json.dumps(
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Bash",
+                            "hooks": [{"type": "command", "command": OLD_BASH_FORMATS[1]}],
+                        }
                     ]
                 }
             }
@@ -405,9 +492,7 @@ def test_existing_old_format_hooks_replaced(tmp_path):
     )
     assert cli.main(["--target", str(target)]) == 0
     settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    commands = [h["command"] for _, h in hook_commands(settings)]
-    assert old not in commands
-    assert [hook_script({"command": c}) for c in commands].count("block_dangerous_bash.py") == 1
+    assert OLD_BASH_FORMATS[1] in [h["command"] for _, h in hook_commands(settings)]
 
 
 @pytest.mark.parametrize("content", ["{not json", "[]", '{"hooks": []}'])
@@ -454,7 +539,7 @@ def test_unregistered_hook_fails(tmp_path, monkeypatch, capsys):
     assert cli.main(["--target", str(target)]) == 1
     err = capsys.readouterr().err
     assert "已複製但未註冊" in err
-    assert "block_dangerous_bash.py" in err and "protect_files.py" in err
+    assert "protect_files.py" in err and "stop_check.py" in err
 
 
 def test_junk_files_not_copied(fake_templates, tmp_path):

@@ -40,7 +40,7 @@
 
 | Hook | 事件 / matcher | 讀取欄位 | 輸入無法解析時 | 理由 |
 |---|---|---|---|---|
-| `block_dangerous_bash.py` | PreToolUse / `Bash` | `tool_input.command` | exit 2（fail-closed） | 安全 guard |
+| `block_dangerous_bash.py`（**全域層**，不在本資料夾） | PreToolUse / `Bash` | `tool_input.command`、`cwd` | exit 2（fail-closed） | 安全 guard；見下一節 |
 | `protect_files.py` | PreToolUse / `Read\|Edit\|MultiEdit\|Write\|Grep` | `tool_input.file_path`、Grep 為 `tool_input.path` | exit 2（fail-closed） | 安全 guard |
 | `ruff_format.py`（python-fastapi stack） | PostToolUse / `Edit\|MultiEdit\|Write` | `tool_input.file_path` | exit 0（不做事） | 格式化不是安全控制，不應卡住工作 |
 | `stop_check.py` | Stop | `session_id`、`cwd` | 照常執行 `scripts/check.sh`（不依賴輸入） | 以 `soft` 啟動：hook 本身出錯時放行，避免 Stop 無限循環；最後防線是 CI |
@@ -48,6 +48,11 @@
 fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所有 Bash / 檔案操作都會被擋，stderr 會提示更新 claude-starter 或用 `/hooks` 暫時停用。
 
 ## block_dangerous_bash.py：heuristic guard，不是 sandbox
+
+**位置**：全域層。claude-starter 的 `scripts/install_user.py install` 把它部署到 `~/.claude/hooks/`，註冊在 `~/.claude/settings.json`，以絕對路徑的 Python 執行（不經過 `run_hook.sh`），對這台電腦的所有專案生效。
+
+**為什麼不放專案層**：專案 `.claude/settings.json` 註冊 matcher 含 `Bash` 的 PreToolUse hook 時，內建 `/steward` 的 watch 會拒絕啟動（腳本在 checkout 裡，合併 PR 就可能改掉它）。所以專案層只保留 `protect_files.py`（檔案工具）與 Stop hook，**不要在專案層新增 Bash 的 PreToolUse hook**（`tests/test_template_structure.py` 檢查）。代價：雲端 session、Project thread、沒有執行 `install_user.py` 的電腦都沒有這個 guard，只剩 permission deny、CI 與 branch ruleset。
+
 
 以 regex 比對命令字串，攔截：刪除根目錄或家目錄、push 到 main/master、force push、`git reset --hard`、`git clean -f`、`DROP DATABASE/SCHEMA`、`TRUNCATE TABLE`、`chmod 777`、`curl|wget ... | sh`、`gh pr merge`（Claude 不合併 PR）。
 
@@ -65,13 +70,13 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
 - **在命令中以 `-c alias.*` 定義 alias 時阻擋**：不模擬 git 的 alias 解析（例如內建指令不能被 alias 覆蓋），因為無法確定實際執行的子命令
 - **commit / push 帶有設定時只放行確定安全的項目**：`-c` / `--config-env` 只放行 `user.*`、`color.*`、`advice.*`、`i18n.*`、`commit.gpgsign`、`core.editor`、`core.pager`、`core.quotepath`；命令中任何位置的 `GIT_*=` 賦值只放行 `GIT_EDITOR`、`GIT_SEQUENCE_EDITOR`、`GIT_PAGER`、`GIT_TERMINAL_PROMPT`、`GIT_AUTHOR_*`、`GIT_COMMITTER_*`。其他設定（例如 `core.hooksPath`、`include.path`、`GIT_CONFIG_*`、`GIT_DIR`）一律阻擋
 - **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`，或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
-- **內建 `/ship` watch 的例外**：watch 期間 Claude 的 git 指令寫成 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`（原生 Windows 為 `//./NUL`）。只在下列條件**全部**符合時，這個 `-c` 不算跳過 hooks：
+- **內建 `/steward`（與 `/ship`）watch 的例外**：watch 期間 Claude 的 git 指令寫成 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`（原生 Windows 為 `//./NUL`）。只在下列條件**全部**符合時，這個 `-c` 不算跳過 hooks：
   - 整個命令就是一個 `git -c core.hooksPath=<null> <子命令> ...`：開頭是字面的 `git`，沒有前綴、串接、子 shell、`GIT_*=` 賦值、其他全域選項或第二個 `-c`
   - 子命令是 `fetch`、`merge`、`commit` 或 `push`
   - hook 輸入的 `cwd` 所在 repo 沒有任何 git hook 會被跳過：`git config --get core.hooksPath` 沒有值（含全域設定），且 `git rev-parse --git-path hooks` 的資料夾不存在或只有 `*.sample` 檔案；無法確認時一律阻擋
-  - `push` 只在確定會推到遠端**同名的目前分支**時放行（允許清單）：寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>` 或 `push <remote> refs/heads/<目前分支>`，不帶任何選項，remote 只能是名稱（不接受 URL 或路徑）；目前分支存在且不是 `main` / `master`（含 `heads/main` 這類名稱）；沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 `simple` / `current`（`upstream`、`matching` 不寫目標時可能推到 main）。`RULES` 的 regex 對夾了 `-c` 的 push 比對不到，所以這裡逐 token 檢查
+  - `push` 只在確定會推到遠端**同名的目前分支**時放行（允許清單）：寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`，或 refspec `push <remote> <目前分支>:<目前分支>`（watch 實際的寫法；冒號兩邊各自可寫成 `refs/heads/<目前分支>`，`+` 開頭、`HEAD:`、兩邊不同名都不放行），不帶任何選項，remote 只能是名稱（不接受 URL 或路徑）；目前分支存在且不是 `main` / `master`（含 `heads/main` 這類名稱）；沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 `simple` / `current`（`upstream`、`matching` 不寫目標時可能推到 main）。`RULES` 的 regex 對夾了 `-c` 的 push 比對不到，所以這裡逐 token 檢查
   - 其他規則照常：在 main 上 commit、`--no-verify`、`-n` 仍阻擋
-  - 理由：沒有 git hook 時 `/dev/null` 實際上沒有跳過任何東西。專案一裝 git hook（例如 pre-commit 框架）就恢復阻擋，watch 只能審查與回覆，修正要由使用者在 session 中下訊息觸發
+  - 理由：沒有 git hook 時 `/dev/null` 實際上沒有跳過任何東西。專案一裝 git hook（例如 pre-commit 框架）就恢復阻擋，watch 只能審查與回覆，修正要由使用者在 session 中下訊息觸發。此時阻擋訊息會寫明「這個 repo 有 git hook」並要 watch 在 PR 留言交給使用者，避免 watch 以為 guard 判斷不一致（M38 實測）
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
 - **巢狀超過 5 層**且命令含 `git` 字樣（去掉引號與反斜線後）時阻擋（fail-closed）
 

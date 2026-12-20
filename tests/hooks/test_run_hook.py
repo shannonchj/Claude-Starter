@@ -27,7 +27,8 @@ def env(tmp_path: Path):
     hooks = tmp_path / "hooks"
     hooks.mkdir()
     shutil.copy2(HOOKS / "run_hook.sh", hooks)
-    shutil.copy2(HOOKS / "block_dangerous_bash.py", hooks)
+    # 啟動器測試只需要一支會阻擋的 guard 腳本；block_dangerous_bash.py 已移到全域層，這裡借用它
+    shutil.copy2(REPO / "user" / "hooks" / "block_dangerous_bash.py", hooks)
     (hooks / "crash.py").write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

@@ -16,12 +16,12 @@
 |---|---|---|
 | allow | `git status/diff/log/switch/add`、唯讀的 `git branch`（不帶參數、`--list`、`--show-current`）、`ls`、`.env.example` 讀寫、`sh scripts/check.sh`（Quality Gate 唯一入口） | 常用唯讀與本地操作免確認；不 allow `cat`、`head`、`tail`、`type` 這類可讀任意檔的指令，讀檔一律走 Read 工具 |
 | ask | 新增 / 升級依賴：`uv add/remove`、`uv lock --upgrade`（含 `-U`）、`uv sync --upgrade`（含 `-U`）、`uv pip install`、`pip/pip3 install`、`python/python3 -m pip install`、`poetry add/update`、`npm install/i/update`、`pnpm add/update`、`yarn add/upgrade`、`cargo add`、`go get` | 落實「未經詢問不新增或升級依賴」 |
-| ask | 外部寫入：`gh release create/delete/edit`、`gh repo create/delete/edit`、`gh secret`、`gh variable`、`gh workflow run`、`gh pr create`、`gh pr close`、`gh issue close/delete` | 落實「寫入外部系統前先詢問」。PR 一般由使用者輸入的內建 `/ship` 開啟（它自己的 `gh` 指令不經過 permission，不受此規則影響），`/pre-ship` 只到 commit；Claude 想另外直接開 PR 時要先詢問 |
+| ask | 外部寫入：`gh release create/delete/edit`、`gh repo create/delete/edit`、`gh secret`、`gh variable`、`gh workflow run`、`gh pr create`、`gh pr close`、`gh issue close/delete` | 落實「寫入外部系統前先詢問」。PR 由 `/ship-pr` 開啟：它的授權範圍已列出 PR，`gh pr create` 仍會再詢問一次（強制層可重複）；其他情況 Claude 想直接開 PR 時同樣要先詢問 |
 | deny | 任意深度的 `.env`、`.env.local`、`.env.*.local`、`.env.production`、`.env.development`、`.env.test`、`.env.staging`、`*.pem`、`*.key` 的 Read，`.env`、`*.pem`、`*.key` 的 Edit，`secrets/**` 的 Read | 機密檔案。明確列舉而不用 `.env*`，讓 `.env.example` 可讀；其他 `.env.*` 與 `.env.sample`、`.env.template` 例外由 `protect_files.py` 判斷。全域層（`user/settings.json`）另有同一組 deny 與 `~/.ssh`、`~/.aws`、`~/.config/gh` |
 | ask | `Edit(/tests/acceptance/**)` | 經使用者審閱的驗收測試（`/plan-feature` 第 7 步）每次寫入都要核准，auto mode 下也會詢問；Bash 改寫由 CODEOWNERS 把關 |
 | deny | 強制層檔案的 Edit：`/.claude/hooks/**`、`/.claude/settings.json`、`/.claude/settings.local.json`、`/scripts/check.sh`、`/.github/workflows/**`、`/.github/CODEOWNERS` | 定義「什麼算通過」的檔案不讓 Claude 修改（開頭 `/` 錨定 session 的主要工作目錄，不影響其他位置的同名檔）；`protect_files.py` 另有同一組檢查；Bash 改寫由 CODEOWNERS 與 CI 把關 |
-| deny | 丟棄未 commit 的變更與合併：`git * --hard*`、`git checkout -- *`、`git restore *`、`git stash drop *`、`git stash clear*`、`git clean *`、`gh pr merge *`、`gh api *merge*` | permission deny 在 hook 與 auto mode 分類器之前檢查，不依賴 hook 的指令解析；與 hook 重複的項目（`--hard`、`clean`、`pr merge`）依「強制層可重複」保留。`git restore` 連 `--staged` 一併擋下（`/pre-ship` 不使用）。限制：只比對指令文字，`git checkout .`、`sh -c '...'` 仍會漏接 |
-| deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/pre-ship` 只用明確路徑；內建 `/ship` 自己的 commit 不經過這些規則，所以先用 `/pre-ship` commit） |
+| deny | 丟棄未 commit 的變更與合併：`git * --hard*`、`git checkout -- *`、`git restore *`、`git stash drop *`、`git stash clear*`、`git clean *`、`gh pr merge *`、`gh api *merge*` | permission deny 在 hook 與 auto mode 分類器之前檢查，不依賴 hook 的指令解析；與 hook 重複的項目（`--hard`、`clean`、`pr merge`）依「強制層可重複」保留。`git restore` 連 `--staged` 一併擋下（`/ship-pr` 不使用）。限制：只比對指令文字，`git checkout .`、`sh -c '...'` 仍會漏接 |
+| deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/ship-pr` 只用明確路徑） |
 | stack | 各技術棧的測試 / lint / migration 指令；破壞性指令（如 `alembic downgrade`）deny | 見 `settings.stack.json` |
 
 個人調整放 `.claude/settings.local.json`（不進 git），不要直接放寬共用的 `settings.json`。
@@ -29,8 +29,8 @@
 ## 外部操作授權
 
 - 一般規則：任何會寫入外部系統、改設定、刪資料的操作，執行前必須先詢問
-- `/pre-ship` 的授權範圍見 `.claude/skills/pre-ship/SKILL.md`（只到 commit；push 與 PR 屬於 `/ship`）
-- 內建 `/ship` 自己的 commit / push 不經過本表的 permission 與 hook；對 `Bash(git push *)` 設 deny 會讓 `/ship` 把 commit 與 push 留給使用者且不啟動 watch，設 ask 則終端機中的 `/ship` 仍會自己 push
+- `/ship-pr` 的授權範圍見 `.claude/skills/ship-pr/SKILL.md`（commit、push、開 PR；它的 push 與 `gh pr create` 都經過本表的 permission 與 hook）
+- 內建 `/ship` 由 `settings.json` 的 `skillOverrides`（`ship-local: off`）關閉：它自己的 commit / push 不經過本表的 permission 與 hook，且一定會在本地再審查一次，與 GitHub workflow 重複。`code-review: user-invocable-only` 讓 `/code-review` 只在使用者自己輸入時執行
 - Force push、push 到 main/master、在 main/master 上 commit、`gh pr merge`、`--no-verify` 另由 hook 阻擋；需要時由使用者自己在終端執行
 - ask 規則是 prefix 比對：`gh api` 可同時讀寫，無法用 prefix 區分，未列入；`npm install` 不帶參數（依 lockfile 安裝）也會詢問
 

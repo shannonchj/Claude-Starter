@@ -1,7 +1,7 @@
 import copy
 import json
 
-from conftest import cli
+from conftest import REPO, cli
 
 HOOK_A = {"matcher": "Bash", "hooks": [{"type": "command", "command": "a"}]}
 HOOK_B = {"matcher": "Read", "hooks": [{"type": "command", "command": "b"}]}
@@ -195,7 +195,6 @@ def test_hook_scripts_real_template():
         json.loads((cli.STACKS / "python-fastapi" / "settings.stack.json").read_text("utf-8")),
     )
     assert cli.hook_scripts(settings) == {
-        "block_dangerous_bash.py",
         "protect_files.py",
         "ruff_format.py",
         "stop_check.py",
@@ -264,3 +263,33 @@ def test_mixed_entry_idempotent():
     twice = cli.merge_into_existing(once, TEMPLATE, MANAGED)
     assert twice == once
     assert commands(twice) == [MY_HOOK, NEW_BASH]
+
+
+# ---- skillOverrides：模板關掉內建 /ship、/code-review 只能由使用者輸入 ----
+
+OVERRIDES = {"skillOverrides": {"ship-local": "off", "code-review": "user-invocable-only"}}
+
+
+def test_skill_overrides_added_per_skill():
+    existing = {"skillOverrides": {"deploy": "off", "code-review": "on"}}
+    result = cli.merge_into_existing(existing, OVERRIDES, set())
+    assert result["skillOverrides"] == {
+        "deploy": "off",
+        "code-review": "on",
+        "ship-local": "off",
+    }
+
+
+def test_skill_overrides_added_when_missing():
+    result = cli.merge_into_existing({}, OVERRIDES, set())
+    assert result["skillOverrides"] == OVERRIDES["skillOverrides"]
+
+
+def test_merge_settings_keeps_base_skill_overrides():
+    result = cli.merge_settings(OVERRIDES, {"skillOverrides": {"deploy": "off"}})
+    assert result["skillOverrides"] == {**OVERRIDES["skillOverrides"], "deploy": "off"}
+
+
+def test_core_settings_skill_overrides():
+    settings = json.loads((REPO / "core" / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["skillOverrides"] == OVERRIDES["skillOverrides"]
