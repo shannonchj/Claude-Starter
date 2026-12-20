@@ -534,6 +534,35 @@ def test_watch_blocked_when_hook_file_exists(watch_repo, hook):
         r = watch_in(command, repo, env)
         assert r.returncode == 2, command
         assert "core.hooksPath" in r.stderr
+        # M38：訊息要說明是因為 repo 有 git hook，watch 才不會誤判為 guard 不穩定
+        assert "這個 repo 有 git hook" in r.stderr
+        assert "在 PR 留言交給使用者" in r.stderr
+
+
+@pytest.mark.parametrize("value", [".githooks", ""])
+def test_watch_hooks_path_configured_message_explains_git_hook(watch_repo, value):
+    repo, env, g = watch_repo
+    g("config", "core.hooksPath", value)
+    assert "這個 repo 有 git hook" in watch_in(WATCH_ALLOWED[0], repo, env).stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit --no-verify -m x",
+        "git -c core.hooksPath=/dev/null push --force origin feat/x",
+        "git -c core.hooksPath=.githooks push origin feat/x",
+        "git -c core.hooksPath=/dev/null commit -n -m x",
+        "git -c core.hooksPath=/dev/null push origin main",
+    ],
+)
+def test_non_watch_skip_keeps_generic_message(watch_repo, command):
+    """不是 watch 寫法時維持一般訊息，即使 repo 有 git hook。"""
+    repo, env, _ = watch_repo
+    (repo / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
+    r = watch_in(command, repo, env)
+    assert r.returncode == 2
+    assert "這個 repo 有 git hook" not in r.stderr
 
 
 def test_watch_blocked_when_hooks_dir_has_subdir(watch_repo):

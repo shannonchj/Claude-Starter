@@ -525,11 +525,24 @@ def main():
             "不支援在命令中以 -c 定義 git alias（無法確認實際執行的子命令）；請直接寫出子命令",
             command,
         )
-    watch = watch_form(command)
-    if watch is not None and git_hooks_may_run(data.get("cwd")):
-        watch = None
     cwd = data.get("cwd")
+    watch = watch_form(command)
+    hooked_watch = None
+    if watch is not None and git_hooks_may_run(cwd):
+        hooked_watch, watch = watch, None
     if any(skips_hooks(c, is_watch_call(c, watch, cwd)) for c in calls):
+        # 沒有 git hook 就會放行的 watch 寫法：說明原因，watch 才不會誤判為 guard 不穩定（M38）
+        if hooked_watch is not None and all(
+            is_watch_call(c, hooked_watch, cwd) and not skips_hooks(c, True)
+            for c in calls
+            if skips_hooks(c, False)
+        ):
+            block(
+                "這個 repo 有 git hook（.git/hooks 下有非 *.sample 的檔案，或設定了 core.hooksPath），"
+                "watch 不能用 -c core.hooksPath 跳過；沒有 git hook 時才放行。"
+                "請不要換寫法重試，把修正留在本機，並在 PR 留言交給使用者處理",
+                command,
+            )
         block(
             "禁止 --no-verify / git commit -n / -c core.hooksPath 跳過 git hooks；請修正 hook 回報的問題。"
             "若只是 commit 訊息提到這些文字，請用 Write 工具把訊息寫進檔案，再 `git commit -F <檔案>`",

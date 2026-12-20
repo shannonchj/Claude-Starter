@@ -76,7 +76,7 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
   - hook 輸入的 `cwd` 所在 repo 沒有任何 git hook 會被跳過：`git config --get core.hooksPath` 沒有值（含全域設定），且 `git rev-parse --git-path hooks` 的資料夾不存在或只有 `*.sample` 檔案；無法確認時一律阻擋
   - `push` 只在確定會推到遠端**同名的目前分支**時放行（允許清單）：寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`，或 refspec `push <remote> <目前分支>:<目前分支>`（watch 實際的寫法；冒號兩邊各自可寫成 `refs/heads/<目前分支>`，`+` 開頭、`HEAD:`、兩邊不同名都不放行），不帶任何選項，remote 只能是名稱（不接受 URL 或路徑）；目前分支存在且不是 `main` / `master`（含 `heads/main` 這類名稱）；沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 `simple` / `current`（`upstream`、`matching` 不寫目標時可能推到 main）。`RULES` 的 regex 對夾了 `-c` 的 push 比對不到，所以這裡逐 token 檢查
   - 其他規則照常：在 main 上 commit、`--no-verify`、`-n` 仍阻擋
-  - 理由：沒有 git hook 時 `/dev/null` 實際上沒有跳過任何東西。專案一裝 git hook（例如 pre-commit 框架）就恢復阻擋，watch 只能審查與回覆，修正要由使用者在 session 中下訊息觸發
+  - 理由：沒有 git hook 時 `/dev/null` 實際上沒有跳過任何東西。專案一裝 git hook（例如 pre-commit 框架）就恢復阻擋，watch 只能審查與回覆，修正要由使用者在 session 中下訊息觸發。此時阻擋訊息會寫明「這個 repo 有 git hook」並要 watch 在 PR 留言交給使用者，避免 watch 以為 guard 判斷不一致（M38 實測）
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
 - **巢狀超過 5 層**且命令含 `git` 字樣（去掉引號與反斜線後）時阻擋（fail-closed）
 

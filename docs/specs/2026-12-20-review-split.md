@@ -43,7 +43,7 @@ ship-integration 之後，同一個 PR 會被審查兩次：
 
 ## 已知限制與待確認
 
-- `skillOverrides` 的值與 scope（Any file）來自官方文件摘要，未取得逐字引文；以 M40 實測為準
+- `skillOverrides` 的值與 scope（Any file）來自官方文件摘要；M40 實測確認專案層設定有效（`ship-local: off` 擋下 `/ship`，`code-review: user-invocable-only` 時自動完成仍有 `/code-review`、Claude 不主動叫用）。`/skills` 不列 bundled skill，無法從清單確認
 - M41 第一次實測確認：專案 `.claude/settings.json` 有 Bash 的 PreToolUse hook 時 watch 拒絕啟動，已依 D8–D10 處理，待重測
 - `+github-actions` 讀取 workflow 留言的行為以 M42 實測為準
 
