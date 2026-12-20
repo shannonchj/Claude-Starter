@@ -1,6 +1,6 @@
 """stacks/*/scripts/check.sh 的機密內容掃描必須與 .claude/hooks/pre_commit_gate.py 的 SECRET_CONTENT 一致。
 
-內建 /ship 自己的 commit 不經任何 PreToolUse hook，所以 check.sh（CI 也跑）是機密內容的最後一道檢查。
+/ship-pr 在 commit 前跑 check.sh（CI 也跑），它是 push 前與 push 後檢查機密內容的共同入口。
 假 token 一律在執行時組出來，避免本 repo 的 commit 關卡與 check.sh 掃到測試檔本身。
 """
 

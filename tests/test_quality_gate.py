@@ -70,8 +70,7 @@ def test_core_has_no_python_commands(path):
 
 
 REFERENCING = [
-    "core/.claude/skills/review-changes/SKILL.md",
-    "core/.claude/skills/pre-ship/SKILL.md",
+    "core/.claude/skills/ship-pr/SKILL.md",
     "core/.claude/agents/test-writer.md",
     "core/.claude/agents/verifier.md",
     "core/CLAUDE.base.md",

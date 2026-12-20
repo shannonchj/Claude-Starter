@@ -444,7 +444,7 @@ def test_blocks_heredoc_and_here_string_bodies(command):
     assert bash(command).returncode == 2
 
 
-# ---- 內建 /ship watch：git -c core.hooksPath=/dev/null（選項 B）
+# ---- 內建 /steward（/ship）watch：git -c core.hooksPath=/dev/null（選項 B）
 
 WATCH_ALLOWED = [
     "git -c core.hooksPath=/dev/null push origin feat/x",

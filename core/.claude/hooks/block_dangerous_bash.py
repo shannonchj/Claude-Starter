@@ -3,7 +3,7 @@
 
 這是 heuristic guard，不是 sandbox，已知繞過方式見同目錄 README.md。
 - git commit 相關判斷（main/master 上 commit、--no-verify、commit -n）：先用 shlex 切 token 再判斷
-- 內建 /ship watch 的 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`：只在 repo 沒有任何
+- 內建 /steward（/ship）watch 的 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`：只在 repo 沒有任何
   git hook（core.hooksPath 未設定、hooks 資料夾只有 *.sample）時不算跳過 hooks；其他規則照常
 - 其他規則：regex 比對命令字串
 輸入無法解析時 fail-closed（exit 2）；注意其他非 0 exit code 在 Claude Code 中會被當成放行。
@@ -70,7 +70,7 @@ SAFE_GIT_ENV = {
 }
 GIT_ENV_ASSIGNMENT = re.compile(r"^(GIT_[A-Za-z0-9_]*)=")
 HOOK_SUBCOMMANDS = ("commit", "push")
-# 內建 /ship watch 期間 Claude 的 git 指令寫法（code.claude.com/docs/en/ship-command）。
+# 內建 /steward（/ship）watch 期間 Claude 的 git 指令寫法（code.claude.com/docs/en/ship-command）。
 # 只在整個命令恰好是 `git -c core.hooksPath=<null> <子命令> ...`、且 cwd 的 repo 沒有任何 git hook
 # 會被跳過時放行；其他規則（main 上 commit、force push、--no-verify 等）照常檢查
 WATCH_HOOKS_PATHS = ("core.hooksPath=/dev/null", "core.hooksPath=//./NUL")
@@ -284,7 +284,7 @@ def overrides_hooks_path(call):
 
 
 def skips_hooks(call, null_hooks_ok=False):
-    """null_hooks_ok：已確認是 /ship watch 寫法且 repo 沒有 git hook，hooksPath 不算跳過。"""
+    """null_hooks_ok：已確認是 watch 寫法且 repo 沒有 git hook，hooksPath 不算跳過。"""
     if call.subcommand in ("commit", "push") and overrides_hooks_path(call) and not null_hooks_ok:
         return True  # -c core.hooksPath=... 等同 --no-verify
     if call.subcommand == "commit":

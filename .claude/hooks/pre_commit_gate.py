@@ -7,7 +7,7 @@ git_invocations()，heredoc 本文與字串裡的 `git commit` 不算），依�
 2. staged diff 新增的行：私鑰、AWS access key、GitHub / Slack token
 3. `uv run python scripts/verify.py verify` 全部通過
 
-Claude 透過 Bash 下的 git commit 都會經過這裡，包括 /ship watch 期間 Claude 的 commit。內建 /ship 自己的 commit 與 push 由 Claude Code 直接執行，不觸發 PreToolUse hooks，不會經過這裡。本 repo 是公開 repo，/ship 不會自己 commit，只推送既有 commit 並開 PR。
+Claude 透過 Bash 下的 git commit 都會經過這裡，包括 /steward watch 期間 Claude 的 commit。
 限制：verify 檢查的是工作目錄，不是 staged 快照；`git commit -a`、`git commit <path>`
 會在 hook 之後才 stage，檔案檢查看不到那些檔案（verify 仍會檢查）。
 環境變數 CLAUDE_STARTER_GATE_VERIFY 可覆寫 verify 指令（測試用，以空白切分）。

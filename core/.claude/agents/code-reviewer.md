@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: 資深程式碼審查員。審查 git diff 中的變更，找出錯誤、安全問題與不符合專案慣例之處。在完成功能實作後或使用者要求 review 時主動使用。
+description: 資深程式碼審查員。審查 git diff 中的變更，找出錯誤、安全問題與不符合專案慣例之處。只在使用者明確指名委派時使用；日常審查是 PR 上的 GitHub workflow 與使用者自己輸入的 /code-review，不要主動啟動。
 tools: Read, Grep, Glob, Bash
 ---
 

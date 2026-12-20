@@ -19,8 +19,8 @@ AI 協作的安全控制分成多層，每層各有職責與限制。**任何一
 - 不讀取、不使用 production secrets；需要設定值時詢問使用者或參考 `.env.example`
 - 不連接 production database；本地測試 DB 使用專用帳號與可重建的資料
 - Network 依任務需求開啟，預設最小化；安裝套件或執行外部下載的腳本需先詢問
-- External mutation（push、PR、deployment、外部 API 寫入、DB 寫入）需明確確認；`/pre-ship` 的授權只到 commit，範圍見 `.claude/skills/pre-ship/SKILL.md`；push 與 PR 由使用者輸入的內建 `/ship` 執行
-- 內建 `/ship` 會 commit 工作區所有未提交的變更，機密檢查只看檔名；它自己的 commit、push、開 PR 不經過 PreToolUse hooks 與 auto mode 檢查。所以使用 `/ship` 前先跑 `/pre-ship`：它在 commit 前跑 `scripts/check.sh`（含機密內容掃描），並讓工作區乾淨，這是 push 前唯一擋得住機密內容的一步。CI 也跑 check.sh，但那時已經 push，只能事後偵測，機密要立即撤銷。watch 期間的修正規則見 `.claude/skills/steward/SKILL.md`；watch 的 `git -c core.hooksPath=/dev/null` 只在專案沒有任何 git hook 時由 `block_dangerous_bash.py` 放行，裝了 git hook 就阻擋（watch 只能審查與回覆）
+- External mutation（push、PR、deployment、外部 API 寫入、DB 寫入）需明確確認；`/ship-pr` 的授權涵蓋列出的 commit、push 與開 PR，範圍見 `.claude/skills/ship-pr/SKILL.md`
+- 內建 `/ship` 會 commit 工作區所有未提交的變更，機密檢查只看檔名，它自己的 commit、push、開 PR 不經過 PreToolUse hooks 與 auto mode 檢查，所以模板用 `skillOverrides` 關掉它。`/ship-pr` 在 commit 前跑 `scripts/check.sh`（含機密內容掃描），它的 push 與開 PR 經過 permission 與 hook。CI 也跑 check.sh，但那時已經 push，只能事後偵測，機密要立即撤銷。watch 由使用者輸入 `/steward +github-actions` 啟動，正式審查由 GitHub workflow 進行。watch 期間的修正規則見 `.claude/skills/steward/SKILL.md`；watch 的 `git -c core.hooksPath=/dev/null` 只在專案沒有任何 git hook 時由 `block_dangerous_bash.py` 放行，裝了 git hook 就阻擋（watch 只能審查與回覆）
 - Deployment、production 操作不屬於一般開發授權
 - Auto mode 的分類器規則（`autoMode`）只能放在使用者層 `~/.claude/settings.json`，由 claude-starter 的 `user/settings.json` 部署；專案層的 permission `ask` 規則在 auto mode 下仍會詢問
 

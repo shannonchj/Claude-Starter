@@ -87,6 +87,8 @@ def merge_settings(base: dict, extra: dict) -> dict:
                 current = hooks.setdefault(event, [])
                 # 與既有 entry 完全相同就略過，避免同一個 hook 被註冊兩次
                 current.extend(json.loads(json.dumps(e)) for e in entries if e not in current)
+        elif key == "skillOverrides" and isinstance(value, dict):
+            result.setdefault("skillOverrides", {}).update(value)
         elif key.startswith("_"):
             continue
         else:
@@ -136,6 +138,7 @@ def merge_into_existing(existing: dict, template: dict, managed_scripts) -> dict
     - hooks：引用 managed_scripts 的舊 hook 項目，若與模板同 event、同 matcher 的項目不同，
       就移除該項目（hooks 清空的 entry、entry 清空的 event 一併移除），再加入模板版本；
       已存在的項目不重複加入，所以重複執行結果相同
+    - skillOverrides：逐項合併，既有設定已有的 skill 保留既有值
     - 其他鍵（`_` 開頭除外）：既有設定沒有時才加入
     """
     result = json.loads(json.dumps(existing))
@@ -197,6 +200,11 @@ def merge_into_existing(existing: dict, template: dict, managed_scripts) -> dict
                         new_entry = json.loads(json.dumps(entry))
                         new_entry["hooks"] = missing
                         current.append(new_entry)
+        elif key == "skillOverrides" and isinstance(value, dict):
+            current = result.setdefault("skillOverrides", {})
+            if isinstance(current, dict):
+                for name, state in value.items():
+                    current.setdefault(name, state)
         elif key not in result:
             result[key] = json.loads(json.dumps(value))
     return result

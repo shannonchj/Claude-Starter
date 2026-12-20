@@ -88,6 +88,10 @@
       "Bash(gh api *merge*)"
     ]
   },
+  "skillOverrides": {
+    "ship-local": "off",
+    "code-review": "user-invocable-only"
+  },
   "hooks": {
     "PreToolUse": [
       {

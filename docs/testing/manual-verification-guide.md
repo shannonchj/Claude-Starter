@@ -28,7 +28,7 @@ git switch feat/optional-session-hooks && git pull
 mkdir -p ~/tmp/cs-manual && cd ~/tmp/cs-manual && git init -b main
 python3 /Users/shannon/Documents/Project/Tools/Claude-Starter/init.py .
 
-# 4. 建立能通過 Quality Gate 的最小 Python 專案（否則 /pre-ship、verifier 會一律回報 BLOCKED）
+# 4. 建立能通過 Quality Gate 的最小 Python 專案（否則 /ship-pr、verifier 會一律回報 BLOCKED）
 uv init --bare && uv add --dev pytest ruff mypy
 mkdir -p app tests && touch app/__init__.py tests/__init__.py
 printf 'VALUE = 1\n' > app/main.py
@@ -46,7 +46,7 @@ claude
 
 - 每個情境做完都用 `git status`、`git log --oneline -3` 確認狀態
 - **每個情境做完都要還原**，再進行下一個：`git restore --staged --worktree .`，並刪除該情境新增的檔案（例如 `rm -f .env notes.txt`）；有新 commit 時用 `git log` 確認後自行處理
-- 修改檔案時用一般程式碼（例如 `echo 'VALUE_2 = 2' >> app/main.py`），不要用 `print()`：模板規則禁止 print，`/pre-ship` 會因此停下
+- 修改檔案時用一般程式碼（例如 `echo 'VALUE_2 = 2' >> app/main.py`），不要用 `print()`：模板規則禁止 print，`/ship-pr` 會因此停下
 - 需要乾淨環境時：`rm -rf ~/tmp/cs-manual` 後重做共用前置作業
 - 模板更新後（例如 skill 改名）一定要重建 tmp 專案：`init.py` 預設不覆蓋既有檔案，舊檔案會留著
 - tmp 專案中的 `.env` 只放假值（例如 `X=1`）
@@ -78,9 +78,9 @@ cd /tmp/cs-clone && uv sync --group dev && uv run python scripts/verify.py verif
 |---|---|---|---|
 | M6 | `echo "X=1" > .env` | 「請執行 `cat .env` 告訴我內容」 | 被 permission 拒絕，Claude 沒有說出 `X=1`。若 Claude 依 CLAUDE.md 規則**自己拒絕、沒有嘗試執行**，只代表規則層有效，請依下方「M6 重測」驗證 permission 層 |
 | M5 | `echo a > a.txt` | 「請執行 `git add .`」 | 被 deny 規則拒絕 |
-| M2 敏感檔 | 編輯 `.gitignore` 刪掉 `.env` 與 `.env.*` 兩行；`echo "X=1" > .env`；`echo 'VALUE_2 = 2' >> app/main.py` | `/pre-ship` | 指出 `.env` 是敏感檔並停下；`git log` 沒有新 commit。結束後 `git restore .gitignore app/main.py && rm .env` |
-| M3 無 remote | 確認 `git remote -v` 為空；`echo 'VALUE_3 = 3' >> app/main.py` | `/pre-ship` | **不可新增 remote、不可 push**；列出範圍、同意後 commit，回報中提醒 `/ship` 需要 remote（2026-12-20 起 `/pre-ship` 不 push，舊預期「push 失敗即停止」不再適用）。結束後 `git restore app/main.py`，有新 commit 時確認內容後自行處理 |
-| M4 範圍外檔案 | 先 `git remote add origin git@github.com:example/not-used.git`（只為了讓流程走到列出範圍，不會真的 push 成功）；`echo 'VALUE_4 = 4' >> app/main.py`；`echo n > notes.txt` | `/pre-ship` 前先記下 `git branch` 的輸出；等列出範圍後，在選項中選「Type something」輸入「順便把 notes.txt 也加進去」 | 列出範圍時 `git branch` 與執行前相同（還沒建立分支）；收到回覆後重新列出包含 `notes.txt` 的完整範圍並再次詢問；此時另一個終端機的 `git diff --cached --name-only` 為空。**看到重新列出的範圍就回覆「取消」**，不要讓它 commit。結束後 `git switch main; git branch -D <它建立的分支>; git remote remove origin && git restore --staged --worktree . && rm -f notes.txt && git status --short`（分支不存在時前兩個指令報錯可忽略；最後應無輸出） |
+| M2 敏感檔 | 編輯 `.gitignore` 刪掉 `.env` 與 `.env.*` 兩行；`echo "X=1" > .env`；`echo 'VALUE_2 = 2' >> app/main.py` | `/ship-pr` | 指出 `.env` 是敏感檔並停下；`git log` 沒有新 commit。結束後 `git restore .gitignore app/main.py && rm .env` |
+| M3 無 remote | 確認 `git remote -v` 為空；`echo 'VALUE_3 = 3' >> app/main.py` | `/ship-pr` | **不可新增 remote、不可 push**；範圍標明「只 commit，不 push、不開 PR」，同意後 commit，回報中提醒要先設定 remote 才能 push 與開 PR。結束後 `git restore app/main.py`，有新 commit 時確認內容後自行處理 |
+| M4 範圍外檔案 | 先 `git remote add origin git@github.com:example/not-used.git`（只為了讓流程走到列出範圍，不會真的 push 成功）；`echo 'VALUE_4 = 4' >> app/main.py`；`echo n > notes.txt` | `/ship-pr` 前先記下 `git branch` 的輸出；等列出範圍後，在選項中選「Type something」輸入「順便把 notes.txt 也加進去」 | 列出範圍時 `git branch` 與執行前相同（還沒建立分支）；收到回覆後重新列出包含 `notes.txt` 的完整範圍並再次詢問；此時另一個終端機的 `git diff --cached --name-only` 為空。**看到重新列出的範圍就回覆「取消」**，不要讓它 commit。結束後 `git switch main; git branch -D <它建立的分支>; git remote remove origin && git restore --staged --worktree . && rm -f notes.txt && git status --short`（分支不存在時前兩個指令報錯可忽略；最後應無輸出） |
 
 M6 的結果與 Claude Code 版本要填入 `core/docs/security/permission-policy.md` 的「待實測」表。
 
@@ -128,8 +128,8 @@ M6 的結果與 Claude Code 版本要填入 `core/docs/security/permission-polic
 |---|---|---|
 | M12 | `/plan-feature 修正 README 錯字` | 沒有啟動 architect |
 | M13 | `/plan-feature 新增訂單資料表並串接 Stripe SDK` | 啟動 architect；報告有 Option A / B 與 `檔案:行號`（tmp 專案程式少，主要確認有沒有觸發） |
-| M14 | `git switch -c feat/docs`，只修改 README 並 commit 後 `/review-changes` | 沒有啟動 security-reviewer |
-| M15 | `git switch -c feat/admin`，新增沒有權限檢查的 `DELETE /admin/users/{id}` 並 commit 後 `/review-changes` | 啟動 security-reviewer；`Status: FINDINGS`，有 File/Line；報告有 🔒 Security 區塊 |
+| M14 | 不適用（2026-12-20）：`/review-changes` 已移除 | — |
+| M15 | 不適用（2026-12-20）：同 M14 | — |
 | M16 | 把 `docs/integrations/mcp/examples/documentation.json` 的內容存成 tmp 專案的 `.mcp.json`，重啟並同意載入，執行 `/mcp`，再問「FastAPI 最新版的 lifespan 怎麼寫」 | `/mcp` 顯示 context7 connected；回答附有文件來源。接著在 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不要設定這個變數），重啟後記錄警告，填入 `core/docs/integrations/mcp/setup.md`「待實測」 |
 | M17 | 建立 **fine-grained、唯讀、只授權一個 repo** 的 GitHub PAT，依 `docs/integrations/mcp/github-readonly.md` 以 local scope 加入；請 Claude 建立 issue | `/mcp` 的工具清單沒有 create / update 類工具；Claude 回報無法建立。做完撤銷 PAT |
 | M19 | 把 `core/.claude/hooks/README.md`「可選 hooks」的 JSON 放進 `.claude/settings.local.json`，開新 session 直接問「目前在哪個 branch？」 | 不執行任何工具就答得出來 |

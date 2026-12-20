@@ -3,6 +3,7 @@
 - 日期：2026-12-20
 - 分支：`chore/ship-integration`
 - 來源：Claude Code 官方文件 code.claude.com/docs/en/ship-command、code.claude.com/docs/en/pr-steward-pull-requests
+- 後續：D1、D2 由 [2026-12-20-review-split.md](2026-12-20-review-split.md) 取代（`/pre-ship` 改名 `/ship-pr` 並延伸到開 PR，不用內建 `/ship`）
 
 ## 背景
 

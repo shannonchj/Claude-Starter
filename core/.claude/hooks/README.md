@@ -65,7 +65,7 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
 - **在命令中以 `-c alias.*` 定義 alias 時阻擋**：不模擬 git 的 alias 解析（例如內建指令不能被 alias 覆蓋），因為無法確定實際執行的子命令
 - **commit / push 帶有設定時只放行確定安全的項目**：`-c` / `--config-env` 只放行 `user.*`、`color.*`、`advice.*`、`i18n.*`、`commit.gpgsign`、`core.editor`、`core.pager`、`core.quotepath`；命令中任何位置的 `GIT_*=` 賦值只放行 `GIT_EDITOR`、`GIT_SEQUENCE_EDITOR`、`GIT_PAGER`、`GIT_TERMINAL_PROMPT`、`GIT_AUTHOR_*`、`GIT_COMMITTER_*`。其他設定（例如 `core.hooksPath`、`include.path`、`GIT_CONFIG_*`、`GIT_DIR`）一律阻擋
 - **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`，或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
-- **內建 `/ship` watch 的例外**：watch 期間 Claude 的 git 指令寫成 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`（原生 Windows 為 `//./NUL`）。只在下列條件**全部**符合時，這個 `-c` 不算跳過 hooks：
+- **內建 `/steward`（與 `/ship`）watch 的例外**：watch 期間 Claude 的 git 指令寫成 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`（原生 Windows 為 `//./NUL`）。只在下列條件**全部**符合時，這個 `-c` 不算跳過 hooks：
   - 整個命令就是一個 `git -c core.hooksPath=<null> <子命令> ...`：開頭是字面的 `git`，沒有前綴、串接、子 shell、`GIT_*=` 賦值、其他全域選項或第二個 `-c`
   - 子命令是 `fetch`、`merge`、`commit` 或 `push`
   - hook 輸入的 `cwd` 所在 repo 沒有任何 git hook 會被跳過：`git config --get core.hooksPath` 沒有值（含全域設定），且 `git rev-parse --git-path hooks` 的資料夾不存在或只有 `*.sample` 檔案；無法確認時一律阻擋

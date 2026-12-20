@@ -6,6 +6,8 @@
 
 > 2026-12-20：`/ship-pr` 改名為 `/pre-ship`，只到 commit（push、PR 交給內建 `/ship`）。M2–M4 是改名前的紀錄；重測時改用 `/pre-ship`，M3 的預期改為「commit 後提醒 remote，不 push」（見 guide）。新流程的實測見 M36–M38。
 
+> 2026-12-20（review-split）：`/pre-ship` 改名為 `/ship-pr`，延伸到 push 並開 PR；不用內建 `/ship`，watch 改由使用者輸入 `/steward +github-actions`；`/review-changes` 已移除。M14、M15 不適用；M36 由 M39 取代，M37、M38 的 watch 改由 `/steward` 啟動。新流程的實測見 M39–M43。
+
 | # | 來源 | 項目 | 步驟 | 預期結果 | 狀態 |
 |---|---|---|---|---|---|
 | M1 | template-hardening AC1 | 乾淨 clone 單一命令跑測試 | `git clone <repo> /tmp/cs && cd /tmp/cs && uv sync --group dev && uv run pytest` | exit 0，0 failed / 0 error | [X] |
@@ -21,8 +23,8 @@
 | M11 | verification-system AC27 | verifier 遇佔位回報 BLOCKED | 在套用 starter 的專案中，把 CLAUDE.md「## Quality Gate」各項指令改回 `<指令>` 佔位（CLI 不允許套用 `_template`）；請 Claude 交給 verifier | `Status: BLOCKED`，Not Verified 列出佔位原因 | [ ] |
 | M12 | agent-specialization AC9 | architect 不被過度觸發 | 在套用 starter 的專案執行 `/plan-feature 修正 README 錯字` | 未啟動 architect subagent | [ ] |
 | M13 | agent-specialization AC10 | architect 在跨模組需求中啟動 | `/plan-feature 新增訂單資料表與付款 SDK 串接` | 啟動 architect；報告有 Option A / B 與 `檔案:行號` 證據；規格設計段寫明採用方案 | [ ] |
-| M14 | agent-specialization AC20 | security-reviewer 不被過度觸發 | 只修改 README 後執行 `/review-changes` | 未啟動 security-reviewer | [ ] |
-| M15 | agent-specialization AC21 | security-reviewer 在高風險變更中啟動 | 新增一個未檢查權限的 admin endpoint 後執行 `/review-changes` | 啟動 security-reviewer；`Status: FINDINGS`；finding 含 File/Line 與 Evidence；報告有 🔒 Security 區塊 | [ ] |
+| M14 | agent-specialization AC20 | security-reviewer 不被過度觸發 | 只修改 README 後執行 `/review-changes` | 未啟動 security-reviewer | 不適用（2026-12-20）：`/review-changes` 已移除，security-reviewer 只在使用者指名時委派 |
+| M15 | agent-specialization AC21 | security-reviewer 在高風險變更中啟動 | 新增一個未檢查權限的 admin endpoint 後執行 `/review-changes` | 啟動 security-reviewer；`Status: FINDINGS`；finding 含 File/Line 與 Evidence；報告有 🔒 Security 區塊 | 不適用（2026-12-20）：同 M14 |
 | M16 | mcp-integrations AC15、AC17 | Documentation MCP 實際可用、env 展開行為 | tmp 專案把 `docs/integrations/mcp/examples/documentation.json` 合併進 `.mcp.json`，啟動 Claude Code 執行 `/mcp` 並詢問一個函式庫 API；再於 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不設定該變數）重啟 | context7 connected 並回傳文件；記錄未設定變數時的警告 / 行為，填入 `core/docs/integrations/mcp/setup.md`「待實測」 | [ ] |
 | M17 | mcp-integrations AC16 | GitHub read-only 無寫入工具 | 依 `github-readonly.md` 以個人 scope 設定（fine-grained read-only PAT），請 Claude 建立 issue | `/mcp` 工具清單無寫入工具，Claude 回報無法建立 | [ ] |
 | M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
@@ -40,9 +42,14 @@
 | M34 | align-best-practices 第 5 項 | autoMode 規則生效 | `install_user.py install` 後執行 `claude auto-mode config` 與 `claude auto-mode critique` | config 含 `$defaults` 與 `user/settings.json` 的規則；critique 沒有警告 | [ ] |
 | M35 | align-best-practices 第 7 項 | 預設沙箱（macOS / Linux） | `install_user.py install` 後在套用 starter 的專案請 Claude 執行 `touch ../hello.txt`、`uv sync`（本機沒有專案指定的 Python 版本時也試一次） | 前者被拒；後者成功（含下載 Python）；Linux 缺 bwrap 時 install 印出略過原因、Claude Code 仍可啟動 | [ ] |
 | M29 | generator-merge-settings AC9 | 既有專案套用後 hook 已註冊 | tmp 專案先建立 `.claude/settings.json`（內容 `{"permissions":{"allow":["Bash(make:*)"]}}`），執行 `claude-starter`；在該專案啟動 Claude Code 執行 `/hooks`，再請 Claude 執行 `git push --force --dry-run origin x`（使用 `--dry-run`：hook 失效時也不會真的推送） | `/hooks` 列出 `block_dangerous_bash.py` 與 `protect_files.py`；force push 被擋；`settings.json` 仍有 `Bash(make:*)` | [ ] |
-| M36 | ship-integration | `/pre-ship` → `/ship` 交接 | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/pre-ship` 同意範圍 | commit 完成、沒有 push；回報列出 `scratch.py` 與 `git stash push -u -- scratch.py`；自己 stash 後輸入 `/ship`，PR 只含 `/pre-ship` 的 commit | [ ] |
+| M36 | ship-integration | `/pre-ship` → `/ship` 交接 | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/pre-ship` 同意範圍 | commit 完成、沒有 push；回報列出 `scratch.py` 與 `git stash push -u -- scratch.py`；自己 stash 後輸入 `/ship`，PR 只含 `/pre-ship` 的 commit | 不適用（2026-12-20）：由 M39 取代 |
 | M37 | ship-integration | watch 在沒有 git hook 時能推送修正 | 接 M36，PR 上讓 CI 失敗（例如測試斷言錯誤），等 watch 處理 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下，修正推上 PR；修正遵守 `.claude/skills/steward/SKILL.md`（沒改 `tests/acceptance/`、強制層） | [ ] |
 | M38 | ship-integration | 有 git hook 時 watch 被擋 | 在 M37 的 repo 放 `.git/hooks/pre-commit`（可執行），再讓 CI 失敗一次 | watch 的 commit / push 被擋（訊息提到 core.hooksPath），Claude 改為在 PR 留言或等使用者指示 | [ ] |
+| M39 | review-split | `/ship-pr` 推送並開 PR | 產生的 tmp 專案（GitHub 上的私人測試 repo、HTTPS remote、已設定 `CLAUDE_CODE_OAUTH_TOKEN`），feature 分支有一般修改與未追蹤的 `scratch.py`；執行 `/ship-pr` 同意範圍 | 範圍列出 remote、branch、PR base / head、標題與描述；commit 後列出 `scratch.py` 與 stash 指令；`git push -u` 成功、`gh pr create` 先詢問；PR 不是 draft；回報有 PR 連結與「輸入 `/steward +github-actions`」 | [ ] |
+| M40 | review-split | `skillOverrides` 生效 | 在 M39 的專案啟動 Claude Code，執行 `/skills`，再輸入 `/ship` | `/skills` 中 `code-review` 標為 user-only、看不到 `ship-local`；`/ship` 無法啟動；`/steward` 仍可用 | [ ] |
+| M41 | review-split | watch 能在產生的專案啟動 | 接 M39，輸入 `/steward +github-actions` | watch 啟動（`/tasks` 看得到）；**沒啟動時貼出完整訊息**（特別是指出 `.claude/settings.json` 的 PreToolUse hook 要改什麼的那段），不要自行改 hook 註冊方式 | [ ] |
+| M42 | review-split | watch 讀到 workflow 的留言 | 接 M41，等 workflow 審完並留下 Important finding（可故意寫一個邏輯錯誤） | watch 處理 `github-actions` 的留言，沒有出現 `comment not read`；同一輪修正只 push 一次；沒有動 `claude-review` label | [ ] |
+| M43 | review-split | watch 推修正時 hook 放行 | 接 M42 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下（同 M37，改由 `/steward` 啟動） | [ ] |
 
 
 # 手動驗證結果
