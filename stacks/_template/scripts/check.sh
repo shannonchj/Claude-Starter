@@ -4,9 +4,10 @@
 # 機密內容掃描放在最前面，保留不要刪除。
 set -eu
 cd "$(dirname "$0")/.."
-# 機密內容掃描（內建 /ship 自己的 commit 不經任何 PreToolUse hook，這裡與 CI 是最後一道檢查）。
-# 掃描工作區已追蹤與未追蹤（未被 .gitignore 忽略）的檔案；模式與 claude-starter 的
-# pre_commit_gate.py SECRET_CONTENT 一致（\b 改寫成前後字元類別），不可放寬。
+# 機密內容掃描：掃描工作區已追蹤與未追蹤（未被 .gitignore 忽略）的檔案，只印檔名（不把機密印進 log）。
+# 內建 /ship 自己的 commit 與 push 不經任何 hook，所以要在 /ship 之前跑（/pre-ship 會跑）才擋得住；
+# CI 也跑這支，但那時已經 push，只能偵測、機密要立即撤銷。
+# 模式與 claude-starter 的 pre_commit_gate.py SECRET_CONTENT 一致（\b 改寫成前後字元類別），不可放寬。
 # 測試資料需要假 token 時，把路徑加進 SECRET_SCAN_EXCLUDE（以空白分隔的 pathspec），不要改模式。
 SECRET_SCAN_EXCLUDE=""
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -15,7 +16,7 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 set +e -f  # -f：exclude 清單不做路徑展開
 # shellcheck disable=SC2086
-git grep -nIE --untracked \
+git grep -lIE --untracked \
   -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
   -e '(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}($|[^A-Za-z0-9_])' \
   -e '(^|[^A-Za-z0-9_])ghp_[A-Za-z0-9]{36}($|[^A-Za-z0-9_])' \
@@ -26,7 +27,7 @@ git grep -nIE --untracked \
 status=$?
 set -e +f
 if [ "$status" -eq 0 ]; then
-  echo "FAIL: 上面的檔案含疑似機密（私鑰、AWS key、GitHub / Slack token），移除後再 commit" >&2
+  echo "FAIL: 上面的檔案含疑似機密（私鑰、AWS key、GitHub / Slack token），移除後再 commit；已 push 的機密要立即撤銷" >&2
   exit 1
 elif [ "$status" -ne 1 ]; then
   echo "FAIL: 機密內容掃描無法執行（git grep exit $status）" >&2

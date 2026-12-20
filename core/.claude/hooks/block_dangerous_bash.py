@@ -362,18 +362,61 @@ def git_hooks_may_run(cwd):
     )
 
 
+REMOTE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+# 沒寫目標（或只寫來源）時 git 推到遠端同名分支的 push.default；未設定時為 simple
+SAME_NAME_PUSH_DEFAULTS = (None, "simple", "current")
+
+
+def git_config_value(cwd, key):
+    """回傳 (是否確定, 值)。未設定時 (True, None)；git 出錯時 (False, None)。"""
+    try:
+        r = run_git(cwd, "config", "--get", key)
+    except (OSError, subprocess.SubprocessError):
+        return False, None
+    if r.returncode == 1 and not r.stdout.strip():
+        return True, None
+    if r.returncode == 0:
+        return True, r.stdout.strip()
+    return False, None
+
+
+def has_push_mapping(cwd):
+    """remote.<name>.push 或 remote.<name>.mirror 有設定（會改變推送目標）或無法確認時回傳 True。"""
+    try:
+        r = run_git(cwd, "config", "--get-regexp", r"^remote\..*\.(push|mirror)$")
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return not (r.returncode == 1 and not r.stdout.strip())
+
+
+def is_protected_name(name):
+    for prefix in ("refs/heads/", "heads/"):
+        name = name.removeprefix(prefix)
+    return name in PROTECTED_BRANCHES or name.upper() == "HEAD"
+
+
 def watch_push_is_safe(args, cwd):
-    """watch 的 push 只放行 `push [<remote>] [<branch>]`：不帶任何選項（含 -f、--force*、--mirror、
-    --delete、-u），refspec 不含 `:`、`+`、`*`，目標不是 main / master，且目前分支不是 main / master。
+    """watch 的 push 只在確定會推到「遠端同名的目前分支」時放行（列舉安全的一方）：
+
+    - 寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`；
+      不帶任何選項，remote 只能是名稱（英數、`.`、`_`、`-`），目標必須等於目前分支
+    - 目前分支存在（非 detached HEAD）且不是 main / master（含 `heads/main` 這類寫法）
+    - 沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 simple / current
+      （不寫目標時才會推到同名分支；upstream、matching 可能推到 main）
     RULES 的 regex 要求 `git push` 相連，夾了 -c 就比對不到，所以這裡逐 token 檢查。"""
-    for token in args:
-        if token.startswith("-") or any(c in token for c in ":+*"):
-            return False
-        name = token.removeprefix("refs/heads/")
-        if name in PROTECTED_BRANCHES or name.upper() == "HEAD":
-            return False
+    if len(args) > 2 or any(token.startswith("-") for token in args):
+        return False
+    if args and not REMOTE_NAME.match(args[0]):
+        return False
     branch = current_branch(cwd)
-    return branch is not None and branch not in PROTECTED_BRANCHES
+    if branch is None or is_protected_name(branch):
+        return False
+    if len(args) == 2 and args[1] not in (branch, "refs/heads/" + branch):
+        return False
+    if has_push_mapping(cwd):
+        return False
+    known, push_default = git_config_value(cwd, "push.default")
+    return known and push_default in SAME_NAME_PUSH_DEFAULTS
 
 
 def is_watch_call(call, watch, cwd=None):

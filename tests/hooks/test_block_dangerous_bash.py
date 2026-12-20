@@ -595,6 +595,14 @@ def test_watch_blocked_when_global_hooks_path_configured(watch_repo, tmp_path):
         "git -c core.hooksPath=/dev/null push --mirror origin",
         "git -c core.hooksPath=/dev/null push -u origin feat/x",
         "git -c core.hooksPath=/dev/null push origin 'refs/heads/*'",
+        # 目標只能是目前分支（review：heads/main 會推到 main）
+        "git -c core.hooksPath=/dev/null push origin heads/main",
+        "git -c core.hooksPath=/dev/null push origin heads/master",
+        "git -c core.hooksPath=/dev/null push origin feat/other",
+        "git -c core.hooksPath=/dev/null push origin feat/x extra",
+        "git -c core.hooksPath=/dev/null push git@github.com:o/r.git feat/x",
+        "git -c core.hooksPath=/dev/null push https://github.com/o/r.git feat/x",
+        "git -c core.hooksPath=/dev/null push ../other feat/x",
     ],
 )
 def test_watch_blocked_variants(watch_repo, command):
@@ -646,3 +654,54 @@ def test_watch_push_on_detached_head_blocked(watch_repo):
 def test_hooks_path_on_other_subcommands_stays_known_gap(command):
     """既有缺口：只有 commit / push 檢查 hooksPath；rebase、am 等也會跑 hooks（README 已知限制）。"""
     assert bash(command).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c core.hooksPath=/dev/null push",
+        "git -c core.hooksPath=/dev/null push origin",
+        "git -c core.hooksPath=/dev/null push origin feat/x",
+        "git -c core.hooksPath=/dev/null push origin refs/heads/feat/x",
+    ],
+)
+@pytest.mark.parametrize("push_default", ["simple", "current"])
+def test_watch_push_allowed_with_same_name_push_default(watch_repo, command, push_default):
+    repo, env, g = watch_repo
+    g("config", "push.default", push_default)
+    r = watch_in(command, repo, env)
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        ("push.default", "upstream"),
+        ("push.default", "matching"),
+        ("push.default", "tracking"),
+        ("push.default", "nothing"),
+        ("remote.origin.push", "refs/heads/feat/x:refs/heads/main"),
+        ("remote.origin.push", "HEAD:refs/heads/main"),
+        ("remote.origin.mirror", "true"),
+        ("remote.other.push", "refs/heads/*:refs/heads/*"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c core.hooksPath=/dev/null push",
+        "git -c core.hooksPath=/dev/null push origin",
+        "git -c core.hooksPath=/dev/null push origin feat/x",
+    ],
+)
+def test_watch_push_blocked_when_destination_may_differ(watch_repo, config, command):
+    """沒寫目標時實際目標取決於 push.default、remote.*.push、mirror；無法確認是同名分支就阻擋。"""
+    repo, env, g = watch_repo
+    g("config", *config)
+    assert watch_in(command, repo, env).returncode == 2
+
+
+def test_watch_push_blocked_on_branch_named_like_main(watch_repo):
+    repo, env, g = watch_repo
+    g("switch", "-q", "-c", "heads/main")
+    assert watch_in("git -c core.hooksPath=/dev/null push", repo, env).returncode == 2

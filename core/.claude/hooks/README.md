@@ -69,7 +69,7 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
   - 整個命令就是一個 `git -c core.hooksPath=<null> <子命令> ...`：開頭是字面的 `git`，沒有前綴、串接、子 shell、`GIT_*=` 賦值、其他全域選項或第二個 `-c`
   - 子命令是 `fetch`、`merge`、`commit` 或 `push`
   - hook 輸入的 `cwd` 所在 repo 沒有任何 git hook 會被跳過：`git config --get core.hooksPath` 沒有值（含全域設定），且 `git rev-parse --git-path hooks` 的資料夾不存在或只有 `*.sample` 檔案；無法確認時一律阻擋
-  - `push` 只放行 `push [<remote>] [<branch>]`：不帶任何選項（`-f`、`--force*`、`--delete`、`--mirror`、`-u` 等），refspec 不含 `:`、`+`、`*`，目標不是 `main` / `master` / `HEAD`，且目前分支不是 `main` / `master`（`RULES` 的 regex 對夾了 `-c` 的 push 比對不到，所以這裡逐 token 檢查）
+  - `push` 只在確定會推到遠端**同名的目前分支**時放行（允許清單）：寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>` 或 `push <remote> refs/heads/<目前分支>`，不帶任何選項，remote 只能是名稱（不接受 URL 或路徑）；目前分支存在且不是 `main` / `master`（含 `heads/main` 這類名稱）；沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 `simple` / `current`（`upstream`、`matching` 不寫目標時可能推到 main）。`RULES` 的 regex 對夾了 `-c` 的 push 比對不到，所以這裡逐 token 檢查
   - 其他規則照常：在 main 上 commit、`--no-verify`、`-n` 仍阻擋
   - 理由：沒有 git hook 時 `/dev/null` 實際上沒有跳過任何東西。專案一裝 git hook（例如 pre-commit 框架）就恢復阻擋，watch 只能審查與回覆，修正要由使用者在 session 中下訊息觸發
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`

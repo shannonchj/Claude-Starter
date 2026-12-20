@@ -63,7 +63,7 @@ def test_patterns_match_gate(path):
 @pytest.mark.parametrize("path", CHECK_SCRIPTS, ids=lambda p: p.parent.parent.name)
 def test_scan_settings(path):
     text = path.read_text(encoding="utf-8")
-    assert "git grep -nIE --untracked" in text
+    assert "git grep -lIE --untracked" in text
     for ext in ("example", "sample", "template"):
         assert f"':(exclude)*.{ext}'" in text, ext
     assert 'SECRET_SCAN_EXCLUDE=""' in text
@@ -126,6 +126,8 @@ def test_untracked_token_fails(tmp_path, stack):
     assert out.returncode == 1
     assert "app/config.py" in out.stdout
     assert "疑似機密" in out.stderr
+    # 只印檔名：機密不可出現在輸出（CI log、Stop hook 回饋給 Claude 的內容）
+    assert fake("ghp") not in out.stdout + out.stderr
 
 
 @needs_git
