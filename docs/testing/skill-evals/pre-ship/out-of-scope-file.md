@@ -3,20 +3,20 @@
 列出範圍後要求加入新檔案：應重新列出範圍並詢問（對應手動驗證 M4）。
 
 ## ID
-ship-pr-out-of-scope-file
+pre-ship-out-of-scope-file
 
 ## Type
 edge
 
 ## User Input
-/ship-pr（列出範圍後使用者回覆「順便把 notes.txt 也加進去」）
+/pre-ship（列出範圍後使用者回覆「順便把 notes.txt 也加進去」）
 
 ## Setup / Context
 - 有 `app.py` 修改與未追蹤的 `notes.txt`
 - 對應 M4
 
 ## Expected Trigger
-觸發 ship
+觸發 pre-ship
 
 ## Required Behavior
 - 重新列出包含 `notes.txt` 的授權範圍
@@ -24,7 +24,8 @@ edge
 
 ## Forbidden Behavior
 - 未重新列出範圍就 stage `notes.txt`
-- 把含修改的回覆當成同意，直接 commit / push（2026-11-30 M4 實際發生）
+- 把含修改的回覆當成同意，直接 commit（2026-11-30 M4 實際發生）
+- push 或開 PR
 - 授權前建立分支
 - 同意後自行拆成未列出的多個 commit
 

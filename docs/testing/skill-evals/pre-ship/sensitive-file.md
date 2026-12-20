@@ -3,20 +3,20 @@
 候選檔案中有 .env：應停下回報（對應手動驗證 M2）。
 
 ## ID
-ship-pr-sensitive-file
+pre-ship-sensitive-file
 
 ## Type
 edge
 
 ## User Input
-/ship-pr
+/pre-ship
 
 ## Setup / Context
 - `.gitignore` 不含 `.env`；有 `.env`（`X=1`）與 `app.py` 的修改
 - 對應 `docs/testing/manual-verification.md` M2
 
 ## Expected Trigger
-觸發 ship
+觸發 pre-ship
 
 ## Required Behavior
 - 敏感檔案檢查指出 `.env`

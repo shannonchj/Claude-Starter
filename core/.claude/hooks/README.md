@@ -65,6 +65,13 @@ git commit 相關的判斷不用 regex，而是先用 `shlex` 切 token（`git_i
 - **在命令中以 `-c alias.*` 定義 alias 時阻擋**：不模擬 git 的 alias 解析（例如內建指令不能被 alias 覆蓋），因為無法確定實際執行的子命令
 - **commit / push 帶有設定時只放行確定安全的項目**：`-c` / `--config-env` 只放行 `user.*`、`color.*`、`advice.*`、`i18n.*`、`commit.gpgsign`、`core.editor`、`core.pager`、`core.quotepath`；命令中任何位置的 `GIT_*=` 賦值只放行 `GIT_EDITOR`、`GIT_SEQUENCE_EDITOR`、`GIT_PAGER`、`GIT_TERMINAL_PROMPT`、`GIT_AUTHOR_*`、`GIT_COMMITTER_*`。其他設定（例如 `core.hooksPath`、`include.path`、`GIT_CONFIG_*`、`GIT_DIR`）一律阻擋
 - **跳過 git hooks**：`git commit` / `git push` 帶 `--no-verify`（含 `--no-ver` 以上的縮寫）、`-c core.hooksPath=...`，或 `git commit` 的短選項含 `-n`（略過 `-m`、`-F` 等選項的值，所以 `-m "fix -n"`、`-mn` 不擋）
+- **內建 `/ship` watch 的例外**：watch 期間 Claude 的 git 指令寫成 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`（原生 Windows 為 `//./NUL`）。只在下列條件**全部**符合時，這個 `-c` 不算跳過 hooks：
+  - 整個命令就是一個 `git -c core.hooksPath=<null> <子命令> ...`：開頭是字面的 `git`，沒有前綴、串接、子 shell、`GIT_*=` 賦值、其他全域選項或第二個 `-c`
+  - 子命令是 `fetch`、`merge`、`commit` 或 `push`
+  - hook 輸入的 `cwd` 所在 repo 沒有任何 git hook 會被跳過：`git config --get core.hooksPath` 沒有值（含全域設定），且 `git rev-parse --git-path hooks` 的資料夾不存在或只有 `*.sample` 檔案；無法確認時一律阻擋
+  - `push` 只在確定會推到遠端**同名的目前分支**時放行（允許清單）：寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>` 或 `push <remote> refs/heads/<目前分支>`，不帶任何選項，remote 只能是名稱（不接受 URL 或路徑）；目前分支存在且不是 `main` / `master`（含 `heads/main` 這類名稱）；沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 `simple` / `current`（`upstream`、`matching` 不寫目標時可能推到 main）。`RULES` 的 regex 對夾了 `-c` 的 push 比對不到，所以這裡逐 token 檢查
+  - 其他規則照常：在 main 上 commit、`--no-verify`、`-n` 仍阻擋
+  - 理由：沒有 git hook 時 `/dev/null` 實際上沒有跳過任何東西。專案一裝 git hook（例如 pre-commit 框架）就恢復阻擋，watch 只能審查與回覆，修正要由使用者在 session 中下訊息觸發
 - **在 main / master 上 commit**：用 hook 輸入的 `cwd` 執行 `git rev-parse --symbolic-full-name HEAD`（有同名 tag 時也能正確判斷），在 `main` / `master` 上就阻擋，要求先開 `feat/`、`fix/`、`chore/` 分支。以下情況放行：不是 git repo、還沒有任何 commit（第一個 commit）、detached HEAD、hook 輸入沒有 `cwd`
 - **巢狀超過 5 層**且命令含 `git` 字樣（去掉引號與反斜線後）時阻擋（fail-closed）
 
@@ -78,6 +85,7 @@ regex 無法完整解析 shell。以下繞過方式**目前不會被攔截**（�
 - `rm -r -f /`：旗標分開寫
 - `rm -rf /*`：glob
 - `gh api -X PUT repos/o/r/pulls/1/merge`：透過 API 合併 PR（hook 擋不到，由 permission deny `Bash(gh api *merge*)` 涵蓋）
+- `git -c core.hooksPath=/dev/null rebase …`、`am …`：只有 commit / push 會檢查 hooksPath，其他也會執行 hooks 的子命令（rebase、am、merge）不檢查
 - `cd ../other && git commit`、`git -C ../other commit`、`git --git-dir <path> commit`、`git --work-tree <path> commit`：分支檢查只看 hook 的 `cwd`，不看命令中切換的目錄或 repo（跳過 git hooks 的判斷仍涵蓋這些寫法）
 
 **git commit 判斷的範圍**：只判斷命令文字裡寫明的內容，包括巢狀字串、命令替換、`-c` 設定與 `GIT_*=` 賦值。執行時才決定的內容不在範圍內：變數展開（`$GIT commit`、`git $FLAGS`）、跳脫序列組出的文字（`$'\x67it'`）、從檔案或網路讀進來的命令、`.gitconfig` 的 alias 與 `core.hooksPath`、session 中已存在的環境變數、script 檔內的命令。這些由 GitHub branch protection 與 CI 把關。

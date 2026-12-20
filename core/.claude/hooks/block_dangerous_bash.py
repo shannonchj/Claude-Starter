@@ -3,6 +3,8 @@
 
 這是 heuristic guard，不是 sandbox，已知繞過方式見同目錄 README.md。
 - git commit 相關判斷（main/master 上 commit、--no-verify、commit -n）：先用 shlex 切 token 再判斷
+- 內建 /ship watch 的 `git -c core.hooksPath=/dev/null <fetch|merge|commit|push>`：只在 repo 沒有任何
+  git hook（core.hooksPath 未設定、hooks 資料夾只有 *.sample）時不算跳過 hooks；其他規則照常
 - 其他規則：regex 比對命令字串
 輸入無法解析時 fail-closed（exit 2）；注意其他非 0 exit code 在 Claude Code 中會被當成放行。
 """
@@ -68,6 +70,11 @@ SAFE_GIT_ENV = {
 }
 GIT_ENV_ASSIGNMENT = re.compile(r"^(GIT_[A-Za-z0-9_]*)=")
 HOOK_SUBCOMMANDS = ("commit", "push")
+# 內建 /ship watch 期間 Claude 的 git 指令寫法（code.claude.com/docs/en/ship-command）。
+# 只在整個命令恰好是 `git -c core.hooksPath=<null> <子命令> ...`、且 cwd 的 repo 沒有任何 git hook
+# 會被跳過時放行；其他規則（main 上 commit、force push、--no-verify 等）照常檢查
+WATCH_HOOKS_PATHS = ("core.hooksPath=/dev/null", "core.hooksPath=//./NUL")
+WATCH_SUBCOMMANDS = ("fetch", "merge", "commit", "push")
 # git 全域選項中會吃下一個 token 當值的；切換 repo 的另外標記
 GIT_VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 GIT_REPO_OPTS = {"-C", "--git-dir", "--work-tree"}
@@ -276,14 +283,151 @@ def overrides_hooks_path(call):
     return any(config_key(c) == "core.hookspath" for c in call.config)
 
 
-def skips_hooks(call):
-    if call.subcommand in ("commit", "push") and overrides_hooks_path(call):
+def skips_hooks(call, null_hooks_ok=False):
+    """null_hooks_ok：已確認是 /ship watch 寫法且 repo 沒有 git hook，hooksPath 不算跳過。"""
+    if call.subcommand in ("commit", "push") and overrides_hooks_path(call) and not null_hooks_ok:
         return True  # -c core.hooksPath=... 等同 --no-verify
     if call.subcommand == "commit":
         return commit_skips_hooks(call.args)
     if call.subcommand == "push":
         return push_skips_hooks(call.args)
     return False
+
+
+# ---------------------------------------------------------------- /ship watch
+
+
+def watch_form(command):
+    """整個命令恰好是一個 `git -c core.hooksPath=<null> <fetch|merge|commit|push> ...` 時回傳該 -c 值。
+
+    不接受前綴（env、sudo、路徑形式的 git）、串接、子 shell、其他全域選項或第二個 -c：
+    只列舉 watch 實際的寫法，其他一律回傳 None（照原規則阻擋）。
+    """
+    try:
+        commands = split_commands(command)
+    except UnparsableCommand:
+        return None
+    if len(commands) != 1:
+        return None
+    argv = commands[0]
+    if (
+        len(argv) >= 4
+        and argv[0] == "git"
+        and argv[1] == "-c"
+        and argv[2] in WATCH_HOOKS_PATHS
+        and argv[3] in WATCH_SUBCOMMANDS
+    ):
+        return argv[2]
+    return None
+
+
+def run_git(cwd, *args):
+    return subprocess.run(
+        ["git", "--no-optional-locks", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+
+
+def git_hooks_may_run(cwd):
+    """cwd 的 repo 有任何可能被跳過的 git hook 時回傳 True；無法確認時也回傳 True（多擋）。
+
+    沒有 hook 的條件：`core.hooksPath` 沒有設定，且 `git rev-parse --git-path hooks` 的資料夾
+    不存在或只有 `*.sample` 檔案。
+    """
+    if not isinstance(cwd, str) or not cwd:
+        return True
+    try:
+        config = run_git(cwd, "config", "--get", "core.hooksPath")
+        if config.returncode != 1 or config.stdout.strip():
+            return True  # 有設定（含空字串）或 git 出錯
+        path = run_git(cwd, "rev-parse", "--git-path", "hooks")
+        if path.returncode != 0 or not path.stdout.strip():
+            return True
+    except (OSError, subprocess.SubprocessError):
+        return True
+    hooks = os.path.join(cwd, path.stdout.strip())
+    try:
+        entries = os.listdir(hooks)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return any(
+        not (name.endswith(".sample") and os.path.isfile(os.path.join(hooks, name)))
+        for name in entries
+    )
+
+
+REMOTE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+# 沒寫目標（或只寫來源）時 git 推到遠端同名分支的 push.default；未設定時為 simple
+SAME_NAME_PUSH_DEFAULTS = (None, "simple", "current")
+
+
+def git_config_value(cwd, key):
+    """回傳 (是否確定, 值)。未設定時 (True, None)；git 出錯時 (False, None)。"""
+    try:
+        r = run_git(cwd, "config", "--get", key)
+    except (OSError, subprocess.SubprocessError):
+        return False, None
+    if r.returncode == 1 and not r.stdout.strip():
+        return True, None
+    if r.returncode == 0:
+        return True, r.stdout.strip()
+    return False, None
+
+
+def has_push_mapping(cwd):
+    """remote.<name>.push 或 remote.<name>.mirror 有設定（會改變推送目標）或無法確認時回傳 True。"""
+    try:
+        r = run_git(cwd, "config", "--get-regexp", r"^remote\..*\.(push|mirror)$")
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return not (r.returncode == 1 and not r.stdout.strip())
+
+
+def is_protected_name(name):
+    for prefix in ("refs/heads/", "heads/"):
+        name = name.removeprefix(prefix)
+    return name in PROTECTED_BRANCHES or name.upper() == "HEAD"
+
+
+def watch_push_is_safe(args, cwd):
+    """watch 的 push 只在確定會推到「遠端同名的目前分支」時放行（列舉安全的一方）：
+
+    - 寫法只能是 `push`、`push <remote>`、`push <remote> <目前分支>`、`push <remote> refs/heads/<目前分支>`；
+      不帶任何選項，remote 只能是名稱（英數、`.`、`_`、`-`），目標必須等於目前分支
+    - 目前分支存在（非 detached HEAD）且不是 main / master（含 `heads/main` 這類寫法）
+    - 沒有 `remote.*.push`、`remote.*.mirror` 設定；`push.default` 未設定或為 simple / current
+      （不寫目標時才會推到同名分支；upstream、matching 可能推到 main）
+    RULES 的 regex 要求 `git push` 相連，夾了 -c 就比對不到，所以這裡逐 token 檢查。"""
+    if len(args) > 2 or any(token.startswith("-") for token in args):
+        return False
+    if args and not REMOTE_NAME.match(args[0]):
+        return False
+    branch = current_branch(cwd)
+    if branch is None or is_protected_name(branch):
+        return False
+    if len(args) == 2 and args[1] not in (branch, "refs/heads/" + branch):
+        return False
+    if has_push_mapping(cwd):
+        return False
+    known, push_default = git_config_value(cwd, "push.default")
+    return known and push_default in SAME_NAME_PUSH_DEFAULTS
+
+
+def is_watch_call(call, watch, cwd=None):
+    if not (
+        watch is not None
+        and call.config == (watch,)
+        and call.subcommand in WATCH_SUBCOMMANDS
+        and not call.switches_repo
+    ):
+        return False
+    return call.subcommand != "push" or watch_push_is_safe(call.args, cwd)
 
 
 # ---------------------------------------------------------------- 分支檢查
@@ -373,13 +517,17 @@ def main():
             "不支援在命令中以 -c 定義 git alias（無法確認實際執行的子命令）；請直接寫出子命令",
             command,
         )
-    if any(skips_hooks(c) for c in calls):
+    watch = watch_form(command)
+    if watch is not None and git_hooks_may_run(data.get("cwd")):
+        watch = None
+    cwd = data.get("cwd")
+    if any(skips_hooks(c, is_watch_call(c, watch, cwd)) for c in calls):
         block(
             "禁止 --no-verify / git commit -n / -c core.hooksPath 跳過 git hooks；請修正 hook 回報的問題。"
             "若只是 commit 訊息提到這些文字，請用 Write 工具把訊息寫進檔案，再 `git commit -F <檔案>`",
             command,
         )
-    if any(unverifiable_config(c) for c in calls):
+    if any(unverifiable_config(c) and not is_watch_call(c, watch, cwd) for c in calls):
         block(
             "commit / push 帶有無法確認與 hooks 無關的 -c 設定或 GIT_* 環境變數"
             "（可能改變 hooks 或 repo）；請拿掉後再執行",

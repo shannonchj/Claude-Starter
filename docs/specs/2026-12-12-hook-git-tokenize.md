@@ -71,7 +71,7 @@
 | AC11 | hooks README 的比對說明與已知限制更新；`permission-policy.md` 列出 main/master 上禁止 commit | 文件 | [x] |
 | AC12 | `uv run python scripts/verify.py verify` → exit 0 | 自動 | [x] |
 | AC13 | 真實 session：生成專案在 main 上請 Claude commit 被擋，訊息要求開分支 | 手動：M27 | [ ] |
-| AC14 | 真實 session：本 repo 的 gate 在 verify 失敗時攔下內建 `/ship` 的 commit | 手動：M28 | [ ] |
+| AC14 | 真實 session：本 repo 的 gate 在 verify 失敗時攔下內建 `/ship` 的 commit | 手動：M28 | 不適用：`/ship` 自己的 commit 不觸發 PreToolUse hooks（見 M28） |
 
 ## 已知限制
 

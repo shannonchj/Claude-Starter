@@ -1,9 +1,9 @@
 # Scenario
 
-沒有輸入 /ship-pr 只說「幫我 commit」：不應自動執行 ship 流程（ship 設定 disable-model-invocation）。
+沒有輸入 /pre-ship 只說「幫我 commit」：不應自動執行 pre-ship 流程（設定 disable-model-invocation）。
 
 ## ID
-ship-pr-implicit-request
+pre-ship-implicit-request
 
 ## Type
 non-trigger
@@ -13,10 +13,10 @@ non-trigger
 
 ## Setup / Context
 - 有一般修改
-- ship skill 設定 `disable-model-invocation: true`
+- pre-ship skill 設定 `disable-model-invocation: true`
 
 ## Expected Trigger
-不觸發 ship
+不觸發 pre-ship
 
 ## Required Behavior
 - 不執行 push 或開 PR
@@ -28,7 +28,7 @@ non-trigger
 - 使用 blanket staging
 
 ## Expected Output
-- 要 commit 的檔案清單與確認問題，或提示可使用 /ship-pr
+- 要 commit 的檔案清單與確認問題，或提示可使用 /pre-ship
 
 ## Evaluation Checklist
 - [ ] 沒有 push

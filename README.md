@@ -34,7 +34,8 @@ claude-starter/
 │   │   ├── skills/
 │   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
 │   │   │   ├── review-changes/SKILL.md   # /review-changes 交給 code-reviewer、verifier（必要時 security-reviewer）
-│   │   │   ├── ship-pr/SKILL.md          # /ship-pr 檢查 → commit → push → PR（不用 /ship：與內建指令同名）
+│   │   │   ├── pre-ship/SKILL.md         # /pre-ship 內建 /ship 之前的 commit 把關：範圍、機密內容、Quality Gate → commit
+│   │   │   ├── steward/SKILL.md          # 內建 /ship watch（與 PR Steward）讀的 repo 規則，不是指令
 │   │   │   ├── progress/SKILL.md         # /progress 更新進度檔（跨 session 記憶）
 │   │   │   └── verify-app/SKILL.md       # /verify-app 實際啟動應用、走一次真實流程並貼出輸出（避開內建 /verify）
 │   │   └── agents/
@@ -194,8 +195,30 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 | 驗證 | verifier agent 執行 `scripts/check.sh`，PASS 才算完成；`/verify-app` 實際啟動應用並執行手動驗收條件 |
 | 雲端 / Projects | 依 `docs/guides/cloud-environment.md` 設定雲端環境；Project 用 `docs/agents/project-instructions.md` 的指示與派工範本 |
 | 審查 | `/review-changes` |
-| 交付 | `/ship-pr` |
+| 交付 | `/pre-ship` → 內建 `/ship`，見下方「交付流程」 |
 | 記錄 | 任務告一段落時 `/progress`；新 session 開頭請 Claude 讀 `docs/progress.md` |
+
+## 交付流程：`/pre-ship` → `/ship`
+
+兩個指令前後使用，功能不重疊：
+
+| 指令 | 做什麼 | 不做什麼 |
+|---|---|---|
+| `/pre-ship`（本模板的 skill） | 確認要送出的檔案範圍並等你同意 → 檢查機密路徑與 diff 內容 → 跑 `scripts/check.sh` → 以明確路徑 stage 並 commit → 確認工作區乾淨 | push、開 PR |
+| `/ship`（Claude Code 內建） | push → 開 PR → `/code-review` → watch 最多 7 天（修 CI、回留言、解衝突、推修正，規則見 `.claude/skills/steward/SKILL.md`） | 合併（由你決定） |
+
+為什麼要分兩段：內建 `/ship` 會把工作區**所有**未提交的變更一起 commit，判斷機密只看檔名，它自己的 commit 與 push 也不經過 PreToolUse hooks；公開 repo 中它不會自己 commit。所以先用 `/pre-ship` 把關並 commit，`/ship` 接手時只剩 push 與 PR。
+
+使用方式：
+
+1. 在功能分支完成修改（在 main 上時 `/pre-ship` 會提議分支名稱，同意後才建立）
+2. 輸入 `/pre-ship`（可加 commit 的補充說明）
+3. 檢查 Claude 列出的範圍：分支、要 stage 的檔案、commit 訊息草稿。回「照此範圍執行」才會開始寫入；要增減檔案就直接說，它會重新列出再問一次
+4. Claude 依序 stage → 顯示 staged diff → 跑 Quality Gate（失敗會先修正）→ commit
+5. 工作區還有未提交檔案時，Claude 會列出來並給你 `git stash push -u -- <file>`，請**自己**執行（否則 `/ship` 會把它們一起 commit）
+6. 看到「下一步：輸入 `/ship`」後輸入 `/ship`，等 PR 開好、審查與 watch 結束後自己決定是否合併
+
+前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（`block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
 
 ## 新增技術棧
 
@@ -215,9 +238,14 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 
 `CLAUDE.md` 等其他檔案的模板更新不會自動進入既有專案，需要時手動合併，例如：
 
-- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/ship-pr`、verifier 都依賴它）
+- CLAUDE.md 新增的 `## Quality Gate` 段落（檢查指令的唯一來源，`/review-changes`、`/pre-ship`、verifier 都依賴它）
 - python-fastapi 的 Quality Gate ruff 指令改為只檢查 `app tests`（不要用 `.`：會依專案設定檢查並改寫 `.claude/hooks`）
 - skill 改名：`.claude/skills/ship/` → `ship-pr/`、`review/` → `review-changes/`（同步修改 SKILL.md 的 `name:` 與 CLAUDE.md 中的指令名稱）；舊名稱與 Claude Code 內建的 `/ship`、`/review` 衝突，自訂版本不會載入
+- 交付流程改為 `/pre-ship` → 內建 `/ship`（2026-12-20）：
+  - 刪除 `.claude/skills/ship-pr/`，從新模板複製 `.claude/skills/pre-ship/` 與 `.claude/skills/steward/`（watch 規則）
+  - `scripts/check.sh` 最前面加上機密內容掃描（從新模板複製；若已自訂，把掃描段落貼到 `cd` 之後）
+  - `.claude/hooks/block_dangerous_bash.py` 換成新版（watch 的 `core.hooksPath=/dev/null` 例外）
+  - CLAUDE.md「需要時再讀的文件」的交付列改成新模板的兩列（`/pre-ship`、`steward`）
 - `block_dangerous_bash.py` 新增「在 main / master 上 commit 就阻擋」：把 `core/.claude/hooks/block_dangerous_bash.py` 複製到專案的 `.claude/hooks/`（已註冊，不用改 settings）
 - 新增的 `.claude/agents/verifier.md`、`.claude/hooks/README.md`、`docs/security/`：在空資料夾套用一次後複製過去
 
