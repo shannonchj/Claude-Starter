@@ -12,6 +12,7 @@ claude-starter/
 ├── init.py                       # 舊用法相容入口（不需安裝）
 ├── src/claude_starter/cli.py     # 指令本體：core + 指定 stack → 目標專案
 ├── src/claude_starter/lockfile.py  # 專案的 .claude/claude-starter.lock.json：模板版本、來源 commit、檔案 hash
+├── src/claude_starter/update.py    # claude-starter update：依 lock 分類檔案，計畫 → 在新分支套用
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
@@ -242,6 +243,36 @@ watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse h
 9. 合併進 main 後，各台電腦執行 `uv tool upgrade claude-starter` 取得新模板；要發布固定版本時，更新 `src/claude_starter/__init__.py` 的 `__version__` 並打 git tag
 
 ## 升級既有專案
+
+### claude-starter update（建議）
+
+```bash
+uv tool upgrade claude-starter
+cd my-project
+claude-starter update                 # 只印計畫，不寫入
+claude-starter update --json          # 計畫輸出成 JSON
+claude-starter update --apply         # 在新分支 chore/claude-starter-v<版本> 套用並 commit
+```
+
+update 比對三件事：lock 記的 hash、磁碟上的檔案、目前安裝的新版模板。
+
+| 情況 | 動作 |
+|---|---|
+| 新版新增、專案沒有 | 寫入 |
+| 未修改、模板有變 | 直接更新 |
+| 已與新版相同 | 只更新 lock |
+| 使用者改過、模板沒變 | 不動 |
+| 使用者改過、模板也有變 | 不動，新版另存 `<檔名>.starter-new`（三方合併尚未支援） |
+| 新版新增、但專案已有不同內容的同名檔 | 不動，另存 `.starter-new` |
+| 新版已移除：未修改 / 已修改 | 刪除 / 不動 |
+| 使用者已刪除 | 不補回 |
+| `preexisting`、`settings.local.json`、`CLAUDE.local.md` | 永遠不動 |
+
+`settings.json` 與 `.gitignore` 維持只增不減的合併；舊版加過、新版拿掉的規則只列在計畫中。沒有 lock 的舊專案：已存在且與新版不同的檔案一律不動，只新增缺少的檔案。
+
+`--apply` 前置檢查：必須在 git repo 內、工作目錄乾淨、目標分支不存在，任一不符就不寫任何檔案。套用後若有 `scripts/check.sh` 會執行一次並印出結果（只報告；`--no-check` 略過），再 commit 成 `chore: update claude-starter templates to v<版本>`（`--no-commit` 略過）。`.starter-new` 也一併 commit，比對合併進原檔後刪除。不要這次更新：`git switch - && git branch -D <分支>`。
+
+### 重跑 claude-starter
 
 重新執行 `claude-starter` 會建立或更新 `.claude/claude-starter.lock.json`（被略過的檔案保留原本的 hash，供之後的 `claude-starter update` 判斷哪些檔案被改過），並把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
 

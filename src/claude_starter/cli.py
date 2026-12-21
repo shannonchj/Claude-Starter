@@ -578,6 +578,21 @@ def install_optional_hooks(target: Path, selected, force: bool, recorder=None):
         )
 
 
+def template_settings(stack_dir: Path) -> dict:
+    """core 的 settings.json 合併 stack 的 settings.stack.json。"""
+    settings = json.loads((CORE / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    stack_settings_path = stack_dir / "settings.stack.json"
+    if stack_settings_path.exists():
+        settings = merge_settings(
+            settings, json.loads(stack_settings_path.read_text(encoding="utf-8"))
+        )
+    return settings
+
+
+def gitignore_sources(stack_dir: Path):
+    return [CORE / ".gitignore", stack_dir / "gitignore"]
+
+
 def record_text(recorder, target: Path, rel: str, content: str, force: bool, sections=None):
     """write_if_allowed 並把結果記進 lock。"""
     path = target / rel
@@ -587,14 +602,14 @@ def record_text(recorder, target: Path, rel: str, content: str, force: bool, sec
         recorder.skipped(rel, path, content.encode("utf-8"), sections)
 
 
-def managed_entries(settings: dict, gitignore_sources) -> dict:
+def managed_entries(settings: dict, sources) -> dict:
     """lock 的 managed：模板加入 settings.json 的權限規則、hook 腳本、skillOverrides，與 .gitignore 規則。
 
-    update 用它判斷哪些項目是 claude-starter 加的（新版拿掉時才能列為可移除）。
+    update 用它判斷哪些項目是 claude-starter 加的（新版拿掉時才能列為可移除）。sources：gitignore 來源檔。
     """
     perms = settings.get("permissions") or {}
     rules = []
-    for src in gitignore_sources:
+    for src in sources:
         if src.exists():
             for line in src.read_text(encoding="utf-8").splitlines():
                 if line.strip() and not line.startswith("#") and line not in rules:
@@ -688,12 +703,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         record_text(recorder, target, CODEOWNERS, codeowners, force)
 
     # 3. 合併 settings.json
-    settings = json.loads((CORE / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    stack_settings_path = stack_dir / "settings.stack.json"
-    if stack_settings_path.exists():
-        settings = merge_settings(
-            settings, json.loads(stack_settings_path.read_text(encoding="utf-8"))
-        )
+    settings = template_settings(stack_dir)
     managed = hook_scripts(settings)
     if existing is None:
         final_settings = settings
@@ -749,7 +759,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             h.chmod(h.stat().st_mode | 0o111)
 
     # 5. .gitignore：合併 core 與 stack 的規則，只追加目標專案缺少的行
-    merge_gitignore(target, [CORE / ".gitignore", stack_dir / "gitignore"])
+    merge_gitignore(target, gitignore_sources(stack_dir))
     if optional:
         ignored = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
         if ".claude/settings.local.json" not in ignored:
@@ -775,7 +785,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         source,
         stack,
         options,
-        managed_entries(settings, [CORE / ".gitignore", stack_dir / "gitignore"]),
+        managed_entries(settings, gitignore_sources(stack_dir)),
     )
     if lockfile.save(target, lock):
         print(f"  產生：{lockfile.LOCK_PATH}")
@@ -830,8 +840,14 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
 
 def main(argv=None) -> int:
     use_utf8_stdio()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["update"]:
+        from . import update  # update 依賴本模組，延後載入避免循環 import
+
+        return update.main(argv[1:])
     parser = argparse.ArgumentParser(
-        prog="claude-starter", description="將 Claude Code 協作開發模板套用到專案"
+        prog="claude-starter",
+        description="將 Claude Code 協作開發模板套用到專案；更新既有專案用 `claude-starter update`",
     )
     parser.add_argument(
         "--stack", default=DEFAULT_STACK, help=f"技術棧名稱（預設 {DEFAULT_STACK}）"

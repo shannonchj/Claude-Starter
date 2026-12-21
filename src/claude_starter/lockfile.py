@@ -77,11 +77,19 @@ def save(target: Path, data: dict) -> bool:
     return True
 
 
+def is_local(rel: str) -> bool:
+    """個人檔（settings.local.json、CLAUDE.local.md 這類 *.local.json / *.local.md）：永遠不管理。
+
+    `settings.local.json.example` 是模板檔，不算。
+    """
+    return Path(rel).name.endswith((".local.json", ".local.md"))
+
+
 def classify(lock: dict, target: Path, rel: str) -> str:
-    """依 lock 判斷 rel 目前的狀態：unmanaged（不在 lock、preexisting、unknown 或 *.local*）、
+    """依 lock 判斷 rel 目前的狀態：unmanaged（不在 lock、preexisting、unknown 或個人檔）、
     missing（lock 有、磁碟沒有）、unmodified、modified。"""
     entry = (lock or {}).get("files", {}).get(rel)
-    if not entry or entry.get("origin") != TEMPLATE or ".local" in Path(rel).name:
+    if not entry or entry.get("origin") != TEMPLATE or is_local(rel):
         return UNMANAGED
     path = Path(target) / rel
     if not path.is_file():
