@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from conftest import REPO, cli, write
 
+from claude_starter import lockfile
+
 
 @pytest.fixture(autouse=True)
 def isolated_user_settings(tmp_path, monkeypatch):
@@ -412,6 +414,123 @@ def test_no_warning_with_global_guard(tmp_path, isolated_user_settings, capsys):
     captured = capsys.readouterr()
     assert "沒有部署全域的危險指令 guard" not in captured.err
     assert "4b." not in captured.out
+
+
+# ---- lock 檔 ----
+
+LOCK = ".claude/claude-starter.lock.json"
+# 不記 hash 的檔案：settings.json、.gitignore 走合併；settings.local.json 不列入；lock 本身
+NOT_IN_LOCK = {".claude/settings.json", ".gitignore", ".claude/settings.local.json", LOCK}
+
+
+def read_lock(target):
+    return json.loads((target / LOCK).read_text(encoding="utf-8"))
+
+
+def test_lock_lists_every_template_file(real_target):
+    lock = read_lock(real_target)
+    assert lock["schema"] == 1
+    assert lock["version"] == cli.__version__
+    assert lock["stack"] == "python-fastapi"
+    assert lock["options"] == []
+    files = set(tree(real_target)) - NOT_IN_LOCK
+    assert set(lock["files"]) == files
+    for rel, entry in lock["files"].items():
+        assert entry["origin"] == "template", rel
+        assert entry["sha256"] == lockfile.hash_file(real_target / rel), rel
+    claude_md = lock["files"]["CLAUDE.md"]
+    assert claude_md["merge"] == "sections"
+    assert "## Quality Gate" in claude_md["sections"] and "" in claude_md["sections"]
+    assert "session_start.py" in lock["managed"]["settings"]["hooks"]
+    assert "Bash(git push --force*)" in lock["managed"]["settings"]["permissions"]["deny"]
+    assert ".claude/settings.local.json" in lock["managed"]["gitignore"]
+    assert (real_target / LOCK).read_bytes().count(b"\r\n") == 0
+
+
+def test_lock_unchanged_on_rerun(real_target, capsys):
+    before = (real_target / LOCK).read_bytes()
+    for _ in range(2):
+        assert cli.main(["--target", str(real_target)]) == 0
+        assert (real_target / LOCK).read_bytes() == before
+    assert f"已是最新：{LOCK}" in capsys.readouterr().out
+
+
+def test_lock_keeps_hash_of_modified_file(real_target):
+    """使用者改過的檔案重跑時被略過，lock 保留寫入當下的 hash（之後才能判斷為已修改）。"""
+    original = read_lock(real_target)["files"]["CLAUDE.md"]
+    write(real_target / "CLAUDE.md", "# 改過\n")
+    assert cli.main(["--target", str(real_target)]) == 0
+    assert read_lock(real_target)["files"]["CLAUDE.md"] == original
+    assert lockfile.classify(read_lock(real_target), real_target, "CLAUDE.md") == lockfile.MODIFIED
+
+
+def test_lock_force_records_new_hash(real_target):
+    write(real_target / "REVIEW.md", "# 改過\n")
+    assert cli.main(["--target", str(real_target), "--force"]) == 0
+    entry = read_lock(real_target)["files"]["REVIEW.md"]
+    assert entry["sha256"] == lockfile.hash_file(real_target / "REVIEW.md")
+
+
+def test_lock_preexisting_and_identical(tmp_path):
+    """產生前已存在：內容不同記為 preexisting（不記 hash），與模板相同記為 template。"""
+    target = tmp_path / "proj"
+    write(target / "CLAUDE.md", "# 我的專案\n")
+    reference = tmp_path / "ref"
+    assert cli.main(["--target", str(reference)]) == 0
+    same = ".claude/hooks/protect_files.py"
+    write(target / same, (reference / same).read_text(encoding="utf-8"))
+    assert cli.main(["--target", str(target)]) == 0
+    files = read_lock(target)["files"]
+    assert files["CLAUDE.md"] == {"origin": "preexisting"}
+    assert files[same] == read_lock(reference)["files"][same]
+
+
+def test_lock_legacy_project_marks_unknown(real_target, capsys):
+    """沒有 lock 的舊 claude-starter 專案重跑：與模板不同的既有檔案記為 unknown。"""
+    (real_target / LOCK).unlink()
+    write(real_target / "CLAUDE.md", "# 舊版模板或使用者修改\n")
+    assert cli.main(["--target", str(real_target)]) == 0
+    files = read_lock(real_target)["files"]
+    assert files["CLAUDE.md"] == {"origin": "unknown"}
+    assert files["REVIEW.md"]["origin"] == "template"  # 與模板相同
+    assert "無法判斷是否被修改" in capsys.readouterr().out
+
+
+def test_lock_options_persist(tmp_path):
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target), "--with-notify"]) == 0
+    assert cli.main(["--target", str(target), "--with-bash-guard"]) == 0
+    lock = read_lock(target)
+    assert lock["options"] == ["with-bash-guard", "with-notify"]
+    assert lock["files"][".claude/hooks/notify.py"]["origin"] == "template"
+    assert lock["files"][".claude/hooks/block_dangerous_bash.py"]["origin"] == "template"
+
+
+def test_lock_source_commit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_STARTER_SOURCE_COMMIT", "a" * 40)
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target)]) == 0
+    assert read_lock(target)["source"] == {"url": None, "commit": "a" * 40, "dirty": False}
+    monkeypatch.setenv("CLAUDE_STARTER_SOURCE_COMMIT", "")
+    assert cli.main(["--target", str(tmp_path / "other")]) == 0
+    assert "之後 update 將沒有合併基準" in capsys.readouterr().err
+
+
+def test_no_lock_when_apply_fails(tmp_path, monkeypatch):
+    target = tmp_path / "proj"
+    write(target / ".claude" / "settings.json", "{}")
+    monkeypatch.setattr(cli, "merge_into_existing", lambda existing, template, managed: existing)
+    assert cli.main(["--target", str(target)]) == 1
+    assert not (target / LOCK).exists()
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]"])
+def test_invalid_lock_aborts_without_writing(tmp_path, capsys, content):
+    target = tmp_path / "proj"
+    write(target / LOCK, content)
+    assert cli.main(["--target", str(target)]) == 1
+    assert sorted(tree(target)) == [LOCK]
+    assert "未做任何修改" in capsys.readouterr().err
 
 
 def test_stack_rules_and_agents_copied(fake_templates, tmp_path):

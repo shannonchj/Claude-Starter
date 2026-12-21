@@ -11,6 +11,7 @@ claude-starter/
 ├── pyproject.toml                # 打包設定：註冊 claude-starter 指令，core/、stacks/ 打包為模板
 ├── init.py                       # 舊用法相容入口（不需安裝）
 ├── src/claude_starter/cli.py     # 指令本體：core + 指定 stack → 目標專案
+├── src/claude_starter/lockfile.py  # 專案的 .claude/claude-starter.lock.json：模板版本、來源 commit、檔案 hash
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
@@ -166,6 +167,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`，`scripts/` 到專案根目錄（`*.sh` 設為可執行）、`github/` 到 `.github/`、`docs/` 到 `docs/`；`.github/CODEOWNERS` 由 core 版本接上 stack 的 `codeowners.txt`；`notify.py`、專案層的 `block_dangerous_bash.py` 只在指定 `--with-*` 時複製
 6. 合併 `core/.gitignore` 與 `stacks/<stack>/gitignore`，只追加目標專案缺少的規則
 7. hooks 指令一律透過 `.claude/hooks/run_hook.sh` 啟動，由它在執行時尋找 Python 3，產生的 `settings.json` 與平台無關（見 `core/.claude/hooks/README.md`「啟動器」）
+8. 全部寫完後寫入 `.claude/claude-starter.lock.json`（進 git）：claude-starter 版本、來源 commit（從 git 安裝時讀安裝資訊，clone 執行時用 `git rev-parse`；模板有未 commit 的修改時標為 `dirty`）、stack、`--with-*` 參數，以及每個模板檔寫入當下的 sha256（CRLF 視同 LF；CLAUDE.md 另記每個 `##` 段落）。產生前已存在、內容與模板不同的檔案記為 `preexisting`，之後不碰；沒有 lock 的舊專案重跑時記為 `unknown`。`settings.json`、`.gitignore` 不記 hash，只在 `managed` 記模板加入的規則。重跑時內容相同就不重寫；中途失敗不寫 lock
 
 ## 初始化後的檢查清單
 
@@ -241,7 +243,7 @@ watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse h
 
 ## 升級既有專案
 
-重新執行 `claude-starter` 會把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
+重新執行 `claude-starter` 會建立或更新 `.claude/claude-starter.lock.json`（被略過的檔案保留原本的 hash，供之後的 `claude-starter update` 判斷哪些檔案被改過），並把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
 
 `CLAUDE.md` 等其他檔案的模板更新不會自動進入既有專案，需要時手動合併，例如：
 
