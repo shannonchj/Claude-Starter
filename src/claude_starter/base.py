@@ -93,6 +93,70 @@ def _show(repo: Path, commit: str, path: str):
     return result.stdout if result.returncode == 0 else None
 
 
+def show(repo: Path, commit: str, path: str):
+    """commit 中 path 的內容（bytes）；不存在回傳 None。"""
+    return _show(repo, commit, path)
+
+
+def blob(repo: Path, blob_id: str):
+    result = subprocess.run(
+        ["git", "cat-file", "-p", blob_id], cwd=repo, capture_output=True, check=False
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def history(repo: Path, paths):
+    """改過 paths 的 commit，由新到舊：[(commit, blob id)]；刪除檔案的 commit 不列入。"""
+    result = _git(repo, "log", "--format=%x00%H", "--raw", "--no-abbrev", "--", *paths)
+    if result.returncode != 0:
+        return []
+    versions = []
+    for chunk in result.stdout.split("\x00")[1:]:
+        lines = chunk.strip().splitlines()
+        if not lines:
+            continue
+        commit = lines[0].strip()
+        for line in lines[1:]:
+            fields = line.split("\t", 1)[0].split()
+            if len(fields) >= 4 and line.startswith(":") and set(fields[3]) != {"0"}:
+                versions.append((commit, fields[3]))
+                break
+    return versions
+
+
+class Renders:
+    """同一次 update 中，每個 commit 只產生一次舊版模板；失敗也記住，不重試。"""
+
+    def __init__(self, exit_stack: contextlib.ExitStack, url: str, stack: str, optional):
+        self.exit_stack = exit_stack
+        self.url = url
+        self.stack = stack
+        self.optional = optional
+        self.cache = {}
+        self.used = []
+
+    def repo(self) -> Path:
+        return cache_repo(self.url)
+
+    def get(self, refs):
+        """回傳 (專案資料夾, commit, ref)；取不到時拋出 BaseUnavailable。"""
+        refs = tuple(refs)
+        if refs not in self.cache:
+            try:
+                repo, commit, ref = resolve(self.url, refs)
+                root = self.exit_stack.enter_context(
+                    rendered(repo, commit, self.stack, self.optional)
+                )
+                self.cache[refs] = (root, commit, ref)
+                self.used.append(f"{ref}（{commit[:12]}）" if ref != commit else commit[:12])
+            except BaseUnavailable as exc:
+                self.cache[refs] = exc
+        result = self.cache[refs]
+        if isinstance(result, BaseUnavailable):
+            raise result
+        return result
+
+
 @contextlib.contextmanager
 def rendered(repo: Path, commit: str, stack: str, optional_files):
     """yield 舊版模板產生的專案資料夾。optional_files：[(專案中的路徑, repo 中的路徑)]（選用 hook）。"""

@@ -253,6 +253,10 @@ cd my-project
 claude-starter update                 # 只印計畫，不寫入
 claude-starter update --json          # 計畫輸出成 JSON
 claude-starter update --apply         # 在新分支 chore/claude-starter-v<版本> 套用並 commit
+claude-starter update --to v0.2.0     # 更新到指定的 tag 或 commit（預設為目前安裝的版本）
+claude-starter update --assume-ref auto            # 沒有 lock 的舊專案：在模板歷史中反推基準
+claude-starter update --apply --backup-dir ../bk   # 非 git 專案：先備份再寫入
+claude-starter update --apply --prune-settings     # 一併移除新版已拿掉的權限規則與 hook
 ```
 
 update 比對三件事：lock 記的 hash、磁碟上的檔案、目前安裝的新版模板。
@@ -271,9 +275,11 @@ update 比對三件事：lock 記的 hash、磁碟上的檔案、目前安裝的
 
 **合併基準**：依序用檔案記的 `base`、lock 的 `source.commit`（`dirty` 時不用）、tag `v<lock 版本>`。在 `~/.cache/claude-starter/`（`CLAUDE_STARTER_CACHE` 可改）維護來源 repo 的 `--filter=blob:none` 快取 clone，缺少該 commit 才 fetch，之後可離線執行；用 `git worktree` 取出舊版並執行它的 `init.py` 產生舊版模板（會執行該 commit 的程式碼），選用 hook 用 `git show` 取檔。只有需要合併時才取得基準。CLAUDE.md 依 `##` 段落合併：使用者沒動過的段落換成新版、模板沒變的段落保留、模板新增的段落插在對應位置；兩邊都改過的段落才需要基準做段落內合併，合不了就整個檔案另存 `.starter-new` 並列出衝突段落。
 
-`settings.json` 與 `.gitignore` 維持只增不減的合併；舊版加過、新版拿掉的規則只列在計畫中。沒有 lock 的舊專案：已存在且與新版不同的檔案一律不動，只新增缺少的檔案。
+`settings.json` 與 `.gitignore` 維持只增不減的合併；舊版加過、新版拿掉的規則與 hook 只列在計畫中，加 `--prune-settings` 才移除（使用者自己加的規則不受影響）。
 
-`--apply` 前置檢查：必須在 git repo 內、工作目錄乾淨、目標分支不存在，任一不符就不寫任何檔案。套用後若有 `scripts/check.sh` 會執行一次並印出結果（只報告；`--no-check` 略過），再 commit 成 `chore: update claude-starter templates to v<版本>`（`--no-commit` 略過）。`.starter-new` 也一併 commit，比對合併進原檔後刪除。不要這次更新：`git switch - && git branch -D <分支>`。
+**沒有 lock 的舊專案**（或重跑時記為 `unknown` 的檔案）：預設一律不動，只新增缺少的檔案。`--assume-ref <commit 或 tag>` 以該版模板為基準（例如從專案的 git log 找出當初套用模板的日期，對應到 Claude-Starter 當天的 commit）；`--assume-ref auto` 對每個直接複製的模板檔，在模板歷史中找完全相同的版本（確定未修改），沒有就取差異最小的版本並標為「推測」，CLAUDE.md、REVIEW.md、CODEOWNERS 採用其他檔案最常對到的 commit。反推結果先印在計畫中，`--apply` 後才寫入 lock；不滿意時改用 `--assume-ref <commit>` 指定。
+
+`--apply` 前置檢查：git 專案必須工作目錄乾淨、目標分支不存在；非 git 專案必須加 `--backup-dir`（會被修改或刪除的檔案先複製到 `<dir>/backup-<時間>/`，並列出這次新增的檔案供回復；git 專案不使用它）。任一不符就不寫任何檔案。套用後若有 `scripts/check.sh` 會執行一次並印出結果（只報告；`--no-check` 略過），再 commit 成 `chore: update claude-starter templates to v<版本>`（`--no-commit` 略過）。`.starter-new` 也一併 commit，比對合併進原檔後刪除。不要這次更新：`git switch - && git branch -D <分支>`。
 
 ### 重跑 claude-starter
 

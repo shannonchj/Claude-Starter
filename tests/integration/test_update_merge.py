@@ -191,3 +191,106 @@ def test_cache_works_offline(starter, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli, "STACKS", moved / "stacks")
     monkeypatch.setattr(cli, "ROOT", moved)
     assert plan_of(project, capsys)["actions"]["merged"] == [DOC]
+
+
+# ---- --to ----
+
+
+def test_to_ref(starter, monkeypatch, capsys):
+    """--to：新版取自指定 commit，不是目前安裝的模板。"""
+    repo, project, _ = starter
+    edit(repo / "core" / DOC, "# 安全模型", "# 安全模型\n\nB 版的一行。")
+    commit_b = release(repo, monkeypatch)
+    edit(repo / "core" / DOC, "B 版的一行。", "安裝版（未發布）的一行。")  # 目前安裝的模板
+    capsys.readouterr()
+    assert cli.main(["update", "--target", str(project), "--json", "--to", commit_b]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["actions"]["update"] == [DOC]
+    assert (
+        cli.main(["update", "--target", str(project), "--apply", "--no-check", "--to", commit_b])
+        == 0
+    )
+    text = (project / DOC).read_text(encoding="utf-8")
+    assert "B 版的一行。" in text and "安裝版" not in text
+    assert lockfile.load(project)["source"]["commit"] == commit_b
+
+
+def test_to_unknown_ref(starter, capsys):
+    _, project, _ = starter
+    assert cli.main(["update", "--target", str(project), "--to", "no-such-ref"]) == 1
+    assert "取不到 --to no-such-ref" in capsys.readouterr().err
+
+
+# ---- --assume-ref：沒有 lock 的舊專案 ----
+
+
+def legacy_project(repo, project, monkeypatch):
+    """模擬第 2 項之前產生的專案：刪掉 lock；專案改 DOC 結尾，模板改 DOC 開頭並發布。"""
+    (project / lockfile.LOCK_PATH).unlink()
+    edit(project / DOC, "細節：", "專案自己加的一行。\n\n細節：")
+    commit_all(project)
+    edit(repo / "core" / DOC, "# 安全模型", "# 安全模型\n\n模板新增的一行。")
+    return release(repo, monkeypatch)
+
+
+def test_without_assume_ref_keeps_files(starter, monkeypatch, capsys):
+    repo, project, _ = starter
+    legacy_project(repo, project, monkeypatch)
+    plan = plan_of(project, capsys)
+    assert DOC in plan["actions"]["unknown"]
+    assert plan["assumed"] == {}
+
+
+def test_assume_ref_commit(starter, monkeypatch, capsys):
+    repo, project, commit_a = starter
+    legacy_project(repo, project, monkeypatch)
+    capsys.readouterr()
+    args = ["update", "--target", str(project), "--assume-ref", commit_a]
+    assert cli.main([*args, "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["actions"]["merged"] == [DOC]
+    assert plan["actions"]["unknown"] == []
+    assert plan["assumed"][DOC].startswith(commit_a)
+    assert cli.main([*args, "--apply", "--no-check"]) == 0
+    text = (project / DOC).read_text(encoding="utf-8")
+    assert "模板新增的一行。" in text and "專案自己加的一行。" in text
+    lock = lockfile.load(project)
+    assert lock["files"][DOC]["origin"] == "template"
+    assert lock["files"]["CLAUDE.md"]["merge"] == "sections"
+
+
+def test_assume_ref_auto(starter, monkeypatch, capsys):
+    repo, project, commit_a = starter
+    legacy_project(repo, project, monkeypatch)
+    capsys.readouterr()
+    args = ["update", "--target", str(project), "--assume-ref", "auto"]
+    assert cli.main([*args, "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assumed = plan["assumed"]
+    assert assumed[".claude/hooks/protect_files.py"] == f"{commit_a[:12]}（相同）"
+    assert assumed[DOC] == f"{commit_a[:12]}（推測）"
+    assert assumed["CLAUDE.md"].startswith(f"{commit_a[:12]}（推測")
+    assert plan["actions"]["merged"] == [DOC]
+    assert plan["actions"]["unknown"] == []
+    assert cli.main([*args, "--apply", "--no-check"]) == 0
+    text = (project / DOC).read_text(encoding="utf-8")
+    assert "模板新增的一行。" in text and "專案自己加的一行。" in text
+    assert lockfile.load(project)["files"][DOC].get("guessed") is None  # 合併後換成新版紀錄
+
+
+def test_assume_ref_for_unknown_entries(starter, monkeypatch, capsys):
+    """有 lock、但舊專案重跑時記為 unknown 的檔案，也能用 --assume-ref 反推。"""
+    repo, project, _ = starter
+    lock = lockfile.load(project)
+    lock["files"][DOC] = {"origin": "unknown"}
+    lockfile.save(project, lock)
+    edit(project / DOC, "細節：", "專案自己加的一行。\n\n細節：")
+    commit_all(project)
+    edit(repo / "core" / DOC, "# 安全模型", "# 安全模型\n\n模板新增的一行。")
+    release(repo, monkeypatch)
+    capsys.readouterr()
+    args = ["update", "--target", str(project), "--json", "--assume-ref", "auto"]
+    assert cli.main(args) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert list(plan["assumed"]) == [DOC]
+    assert plan["actions"]["merged"] == [DOC]

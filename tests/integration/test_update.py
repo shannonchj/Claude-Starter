@@ -311,3 +311,60 @@ def test_no_lock_only_adds_missing(project, fake_templates, capsys):
 def test_json_and_apply_exclusive(project):
     with pytest.raises(SystemExit):
         update(project, "--json", "--apply")
+
+
+# ---- --prune-settings、--backup-dir ----
+
+
+def test_prune_settings(project, fake_templates, capsys):
+    settings_path = fake_templates / "core" / ".claude" / "settings.json"
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    settings["permissions"] = {"allow": ["Bash(new:*)"]}
+    write(settings_path, json.dumps(settings))
+    write(project / ".claude" / "settings.json", _with_user_rule(project))
+    commit_all(project)
+    capsys.readouterr()
+    assert update(project, "--json", "--prune-settings") == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["settings"]["pruned"] == ["allow: Bash(ls:*)"]
+    assert plan["settings"]["prune_candidates"] == []
+    assert apply(project, "--prune-settings") == 0
+    merged = json.loads((project / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "Bash(ls:*)" not in merged["permissions"]["allow"]
+    assert "Bash(mine:*)" in merged["permissions"]["allow"]  # 使用者自己加的保留
+    assert "Bash(new:*)" in merged["permissions"]["allow"]
+
+
+def _with_user_rule(project):
+    settings = json.loads((project / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    settings["permissions"]["allow"].append("Bash(mine:*)")
+    return json.dumps(settings)
+
+
+def test_backup_dir_for_non_git(fake_templates, tmp_path, monkeypatch, capsys):
+    target = tmp_path / "plain"
+    assert cli.main(["--target", str(target)]) == 0
+    monkeypatch.setenv("CLAUDE_STARTER_SOURCE_COMMIT", NEW)
+    write(fake_templates / "core" / "docs" / "README.md", "docs v2\n")
+    write(fake_templates / "core" / "docs" / "new.md", "new\n")
+    old_lock = (target / lockfile.LOCK_PATH).read_bytes()
+    capsys.readouterr()
+    assert update(target, "--apply", "--no-check", "--backup-dir", str(tmp_path / "bk")) == 0
+    out = capsys.readouterr().out
+    assert (target / "docs" / "README.md").read_text(encoding="utf-8") == "docs v2\n"
+    [folder] = list((tmp_path / "bk").iterdir())
+    assert folder.name.startswith("backup-")
+    assert (folder / "docs" / "README.md").read_text(encoding="utf-8") == "docs\n"
+    assert (folder / lockfile.LOCK_PATH).read_bytes() == old_lock
+    assert not (folder / "docs" / "new.md").exists()
+    assert "docs/new.md" in out.split("刪除這次新增的檔案", 1)[1]
+    assert not (target / ".git").exists()
+
+
+def test_backup_dir_rejected_in_git(project, fake_templates, tmp_path, capsys):
+    write(fake_templates / "core" / "docs" / "README.md", "docs v2\n")
+    before = snapshot(project)
+    assert update(project, "--apply", "--backup-dir", str(tmp_path / "bk")) == 1
+    assert "不使用 --backup-dir" in capsys.readouterr().err
+    assert snapshot(project) == before
+    assert not (tmp_path / "bk").exists()
