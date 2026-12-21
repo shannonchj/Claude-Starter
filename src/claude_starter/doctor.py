@@ -18,7 +18,8 @@ OK, WARN, FAIL = "OK", "WARN", "FAIL"
 SETTINGS = ".claude/settings.json"
 LOCAL_SETTINGS = ".claude/settings.local.json"
 STARTER_NEW = ".starter-new"
-# 走訪專案時跳過的資料夾：版本控制、依賴與建置產物，大型專案上 rglob 整棵樹會很慢
+# 走訪專案時跳過的資料夾：只限版本控制、依賴與快取（大型專案上 rglob 整棵樹會很慢）。
+# dist、build 等名稱可能是受管檔案所在的資料夾（例如 docs/build），不跳過以免漏報
 SKIP_DIRS = {
     ".git",
     "node_modules",
@@ -29,8 +30,6 @@ SKIP_DIRS = {
     ".pytest_cache",
     ".ruff_cache",
     ".tox",
-    "dist",
-    "build",
 }
 
 
