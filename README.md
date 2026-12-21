@@ -73,7 +73,7 @@ claude-starter/
 │       ├── hooks/ruff_format.py
 │       ├── rules/                # 路徑範圍規則 → .claude/rules/（api、database、testing）
 │       └── agents/migration-reviewer.md  # 唯讀 Alembic migration 審查
-├── user/                         # 全域層的唯一來源，用 scripts/install_user.py 部署
+├── user/                         # 全域層的唯一來源，用 claude-starter user install 部署（打包進 wheel，workspace/ 除外）
 │   ├── CLAUDE.md                 # 個人全域偏好 → ~/.claude/CLAUDE.md
 │   ├── settings.json             # 全域機密 deny、autoMode 規則 + guard hook（合併進 ~/.claude/settings.json）
 │   ├── settings.sandbox.json     # OS 沙箱設定（只在 macOS / Linux 合併；--no-sandbox 略過）
@@ -84,7 +84,7 @@ claude-starter/
 │   └── workspace/                # Workspace 資料夾層（Work、Sandbox、Notes、Data），--workspace 時部署；不進 git，只留在本機
 ├── scripts/
 │   ├── verify.py                 # Quality Gate 唯一入口
-│   └── install_user.py           # user/ → ~/.claude/ 與 Workspace（diff / install）
+│   └── install_user.py           # 舊用法相容入口：轉呼叫 claude_starter.user（diff / install）
 ├── CLAUDE.md、.claude/settings.json  # 本 repo 自身的規則（meta 層）
 ```
 
@@ -151,12 +151,20 @@ python3 init.py <stack> ../my-project [--force]
 ### 全域設定與 Workspace
 
 ```bash
-py -3 scripts/install_user.py diff                              # 比對 user/ 與 ~/.claude
-py -3 scripts/install_user.py install                           # 逐一確認後寫入，先備份
-py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比對 Workspace 資料夾層
+claude-starter user diff                                    # 比對 user/ 與 ~/.claude
+claude-starter user install                                 # 逐一確認後寫入，先備份
+claude-starter user install --workspace <目的地> --workspace-from <本機資料夾或私有 git repo>
 ```
 
-用系統 Python 執行：hook 指令會寫入這個直譯器的絕對路徑（不經過 sh，Windows 原生可用）。`settings.json` 只合併 `permissions.deny`、`autoMode` 的四個清單（去重聯集，第一項固定為 `"$defaults"`）與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`autoMode` 只從使用者層讀取，部署後執行 `claude auto-mode critique` 檢查規則，`claude auto-mode defaults` 對照內建規則；自動化腳本用 `claude -p` 時加 `--permission-mode auto`。`verify.py` 會檢查已部署的檔案是否漂移。
+`user/` 打包在 `claude-starter` 裡，換新電腦只要 `uv tool install` 一次，不必 clone。clone 後的舊用法 `py -3 scripts/install_user.py diff|install` 仍可用。
+
+hook 指令會寫入 Python 的絕對路徑（不經過 sh，Windows 原生可用）：預設為執行指令的直譯器，在 venv（包含 uv tool 的環境）中改用它的 base 直譯器，移除 claude-starter 後 hook 仍可執行；要指定時加 `--python`。
+
+**Workspace**：個人資料夾結構不進公開 repo。來源依序為 `--workspace-from`（本機資料夾，或 git URL 會先 clone 到暫存資料夾）→ 從 clone 執行時 repo 的 `user/workspace/`（印出「使用 <路徑> 作為 workspace 來源」；依套件檔案位置判斷，不看目前所在的資料夾，所以 `uv tool install` 的版本不會使用）→ 都沒有就印出「未指定 workspace 來源，沒有部署任何檔案」。只部署資料夾結構與各資料夾的 `CLAUDE.md`、`.claude/settings.json`，不搬內容檔案，也不刪除目的地的檔案。
+
+**寫入規則**：內容不同的既有檔案先顯示 diff、逐一詢問，同意後備份到 `~/.claude/backup-<時間>/` 再覆蓋；`--yes` 不詢問（仍備份）。沒有終端機可以回答（例如由 Claude 或腳本執行）又沒加 `--yes` 時，不等待輸入：只建立缺少的檔案與資料夾，內容不同的既有檔案全部跳過並列出清單。
+
+`settings.json` 只合併 `permissions.deny`、`autoMode` 的四個清單（去重聯集，第一項固定為 `"$defaults"`）與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`autoMode` 只從使用者層讀取，部署後執行 `claude auto-mode critique` 檢查規則，`claude auto-mode defaults` 對照內建規則；自動化腳本用 `claude -p` 時加 `--permission-mode auto`。`verify.py` 會檢查已部署的檔案是否漂移。
 
 **Windows 需求**：專案層的 hooks 透過 `sh` 啟動，需要 Git for Windows。
 
@@ -187,7 +195,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
   - 改了 workflow 的 PR 本身不會被 review，改 workflow 要單獨開 PR
 - [ ] 視需要在 `.mcp.json` 加入 MCP 伺服器（GitHub、PostgreSQL…）
 - [ ] 第一次使用時執行 `/hooks` 確認 hooks 已載入
-- [ ] 執行 `py -3 scripts/install_user.py install` 部署全域設定（只需做一次；user/ 更新後再執行）
+- [ ] 執行 `claude-starter user install` 部署全域設定（每台電腦一次；`uv tool upgrade` 後再執行）
 
 ## 日常流程
 
@@ -229,7 +237,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 
 前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（全域的 `block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
 
-watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse hook，否則 `/steward` 拒絕啟動。所以危險指令 guard `block_dangerous_bash.py` 放在全域層，每台電腦要先執行一次 `scripts/install_user.py install`。
+watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse hook，否則 `/steward` 拒絕啟動。所以危險指令 guard `block_dangerous_bash.py` 放在全域層，每台電腦要先執行一次 `claude-starter user install`。
 
 ## 新增技術棧
 

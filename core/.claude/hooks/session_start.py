@@ -24,7 +24,7 @@ PROJECT_DIR_VAR = "$CLAUDE_PROJECT_DIR"
 USER_HOOK_SCRIPT = re.compile(r"[/\\]hooks[/\\]([\w.-]+\.py)")
 GUARD_WARNING = (
     "警告：這台電腦沒有部署全域的危險指令 guard（block_dangerous_bash.py），"
-    "目前只有專案 permission deny 補底；請在 claude-starter repo 執行 scripts/install_user.py install"
+    "目前只有專案 permission deny 補底；請執行 claude-starter user install"
 )
 
 

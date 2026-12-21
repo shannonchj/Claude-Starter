@@ -733,7 +733,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         for script in kept:
             print(
                 f"  警告：保留專案層的 {script} 註冊：全域層尚未部署。"
-                "執行 claude-starter repo 的 scripts/install_user.py install 後重跑本指令即可移除；"
+                "執行 claude-starter user install 後重跑本指令即可移除；"
                 "保留時內建 /steward 的 watch 無法啟動",
                 file=sys.stderr,
             )
@@ -829,7 +829,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     if not global_guard:
         print(
             f"警告：這台電腦沒有部署全域的危險指令 guard（{GUARD}），專案只有 permission deny 補底。"
-            "在 claude-starter repo 執行 scripts/install_user.py install（每台電腦一次）",
+            "執行 claude-starter user install（每台電腦一次）",
             file=sys.stderr,
         )
 
@@ -844,8 +844,8 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     print("  4. 執行 /hooks 確認 hooks 已載入")
     if not global_guard:
         print(
-            f"  4b. 危險指令 guard（{GUARD}）在全域層：在 claude-starter repo 執行 "
-            "scripts/install_user.py install 部署（每台電腦一次）"
+            f"  4b. 危險指令 guard（{GUARD}）在全域層：執行 claude-starter user install 部署"
+            "（每台電腦一次）"
         )
     print(
         "  5. GitHub：設定 branch ruleset（required checks：check、summary；Require review from Code Owners），"
@@ -861,9 +861,16 @@ def main(argv=None) -> int:
         from . import update  # update 依賴本模組，延後載入避免循環 import
 
         return update.main(argv[1:])
+    if argv[:1] == ["user"]:
+        from . import user  # 同上
+
+        return user.main(argv[1:])
     parser = argparse.ArgumentParser(
         prog="claude-starter",
-        description="將 Claude Code 協作開發模板套用到專案；更新既有專案用 `claude-starter update`",
+        description=(
+            "將 Claude Code 協作開發模板套用到專案；更新既有專案用 `claude-starter update`，"
+            "部署全域設定用 `claude-starter user diff|install`"
+        ),
     )
     parser.add_argument(
         "--stack", default=DEFAULT_STACK, help=f"技術棧名稱（預設 {DEFAULT_STACK}）"

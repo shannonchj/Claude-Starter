@@ -31,3 +31,19 @@ def test_bash_guard_packaged_for_with_bash_guard():
     )
     assert not re.search(r'^"user/?"\s*=', text, re.MULTILINE)
     assert (REPO / "user" / "hooks" / "block_dangerous_bash.py").is_file()
+
+
+def test_user_layer_packaged_without_workspace():
+    """claude-starter user install 不必 clone：user/ 的設定與每個 hook 都打包；user/workspace/ 不打包。"""
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    sources = re.findall(r'^"(user/[^"]+)" = "claude_starter/templates/\1"$', text, re.MULTILINE)
+    expected = {"user/CLAUDE.md", "user/settings.json", "user/settings.sandbox.json"}
+    expected |= {f"user/hooks/{p.name}" for p in (REPO / "user" / "hooks").glob("*.py")}
+    assert set(sources) == expected
+    section = text.split("[tool.hatch.build.targets.wheel.force-include]")[1].split("\n[", 1)[0]
+    entries = [line for line in section.splitlines() if line.startswith('"')]
+    assert not [line for line in entries if "user/workspace" in line or line.startswith('"user" ')]
+
+
+def test_main_module_exists():
+    assert (REPO / "src" / "claude_starter" / "__main__.py").is_file()

@@ -1,6 +1,6 @@
 # Sandbox 政策
 
-依 Claude Code sandboxing 文件（code.claude.com/docs/en/sandboxing、settings reference）。Sandbox **預設開啟（原生 Windows 除外）**，但放在使用者層而非專案層：claude-starter 的 `scripts/install_user.py install` 在 macOS / Linux（含 WSL2）把 `user/settings.sandbox.json` 合併進 `~/.claude/settings.json`；原生 Windows 略過並建議改用 WSL2（`failIfUnavailable` 會讓不支援的平台無法啟動，所以不放進專案共用的 `.claude/settings.json`）。`--no-sandbox` 可略過。
+依 Claude Code sandboxing 文件（code.claude.com/docs/en/sandboxing、settings reference）。Sandbox **預設開啟（原生 Windows 除外）**，但放在使用者層而非專案層：`claude-starter user install` 在 macOS / Linux（含 WSL2）把 `user/settings.sandbox.json` 合併進 `~/.claude/settings.json`；原生 Windows 略過並建議改用 WSL2（`failIfUnavailable` 會讓不支援的平台無法啟動，所以不放進專案共用的 `.claude/settings.json`）。`--no-sandbox` 可略過。
 
 Hook 與 permission deny 只看得到指令文字，看不到 `pytest`、`uv run` 執行的程式碼做了什麼（例如被入侵的依賴讀取機密檔再傳出去）；sandbox 由作業系統限制整個程序樹。
 

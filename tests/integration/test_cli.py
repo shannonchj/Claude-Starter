@@ -623,7 +623,7 @@ def test_retired_bash_hook_kept_without_global(tmp_path, capsys, old):
     settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert old in [h["command"] for _, h in hook_commands(settings)]
     err = capsys.readouterr().err
-    assert "保留專案層的 block_dangerous_bash.py" in err and "install_user.py install" in err
+    assert "保留專案層的 block_dangerous_bash.py" in err and "claude-starter user install" in err
 
 
 def test_retired_bash_hook_kept_when_user_settings_invalid(tmp_path, isolated_user_settings):

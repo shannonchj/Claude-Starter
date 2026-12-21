@@ -164,7 +164,7 @@ def test_warns_without_global_guard(tmp_path, claude_home, content):
     r = run(tmp_path)
     assert r.returncode == 0
     assert "block_dangerous_bash.py" in r.stdout
-    assert "install_user.py install" in r.stdout
+    assert "claude-starter user install" in r.stdout
 
 
 def test_no_warning_with_global_guard(tmp_path):

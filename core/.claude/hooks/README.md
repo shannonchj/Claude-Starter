@@ -50,7 +50,7 @@ fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所�
 
 ## block_dangerous_bash.py：heuristic guard，不是 sandbox
 
-**位置**：全域層。claude-starter 的 `scripts/install_user.py install` 把它部署到 `~/.claude/hooks/`，註冊在 `~/.claude/settings.json`，以絕對路徑的 Python 執行（不經過 `run_hook.sh`），對這台電腦的所有專案生效。
+**位置**：全域層。`claude-starter user install` 把它部署到 `~/.claude/hooks/`，註冊在 `~/.claude/settings.json`，以絕對路徑的 Python 執行（不經過 `run_hook.sh`），對這台電腦的所有專案生效。
 
 **為什麼不放專案層**：專案 `.claude/settings.json` 註冊 matcher 含 `Bash` 的 PreToolUse hook 時，內建 `/steward` 的 watch 會拒絕啟動（腳本在 checkout 裡，合併 PR 就可能改掉它）。所以專案層只保留 `protect_files.py`（檔案工具）與 Stop hook，**不要在專案層新增 Bash 的 PreToolUse hook**（`tests/test_template_structure.py` 檢查）。代價：雲端 session、Project thread、沒有執行 `install_user.py` 的電腦都沒有這個 guard，只剩 permission deny、CI 與 branch ruleset。
 
