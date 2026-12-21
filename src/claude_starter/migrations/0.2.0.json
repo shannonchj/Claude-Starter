@@ -1,0 +1,10 @@
+{
+  "version": "0.2.0",
+  "renamed": [],
+  "removed": [],
+  "settings_removed": {
+    "hooks": [],
+    "permissions": {}
+  },
+  "notes": "session_start.py 改為預設註冊（--with-session-start 不再需要，settings.local.json 中舊的註冊可以刪除）；專案新增 permission deny 補底、.claude/claude-starter.lock.json；更新改用 claude-starter update，全域層改用 claude-starter user install"
+}

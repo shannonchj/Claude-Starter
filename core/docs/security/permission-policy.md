@@ -21,6 +21,7 @@
 | ask | `Edit(/tests/acceptance/**)` | 經使用者審閱的驗收測試（`/plan-feature` 第 7 步）每次寫入都要核准，auto mode 下也會詢問；Bash 改寫由 CODEOWNERS 把關 |
 | deny | 強制層檔案的 Edit：`/.claude/hooks/**`、`/.claude/settings.json`、`/.claude/settings.local.json`、`/scripts/check.sh`、`/.github/workflows/**`、`/.github/CODEOWNERS` | 定義「什麼算通過」的檔案不讓 Claude 修改（開頭 `/` 錨定 session 的主要工作目錄，不影響其他位置的同名檔）；`protect_files.py` 另有同一組檢查；Bash 改寫由 CODEOWNERS 與 CI 把關 |
 | deny | 丟棄未 commit 的變更與合併：`git * --hard*`、`git checkout -- *`、`git restore *`、`git stash drop *`、`git stash clear*`、`git clean *`、`gh pr merge *`、`gh api *merge*` | permission deny 在 hook 與 auto mode 分類器之前檢查，不依賴 hook 的指令解析；與 hook 重複的項目（`--hard`、`clean`、`pr merge`）依「強制層可重複」保留。`git restore` 連 `--staged` 一併擋下（`/ship-pr` 不使用）。限制：只比對指令文字，`git checkout .`、`sh -c '...'` 仍會漏接 |
+| deny | 沒有全域 guard 時的補底：`git push --force*`、`git push -f*`、`git push * --force*`、`git push * -f*`、`git push * main`、`git push * master`、`git push * HEAD:main*`、`git push * HEAD:master*`、`rm -rf /`、`rm -rf / *`、`rm -rf ~`、`rm -rf ~/`、`chmod 777 *` | 專案層不能註冊 Bash hook（會讓 `/steward` watch 拒絕啟動），完整解析的 `block_dangerous_bash.py` 只在全域層；這組規則讓沒裝全域層的電腦與雲端 session 也擋下最常見的寫法，分佈見 `security-model.md`「危險指令防護的分佈」。`rm` 刻意寫完整指令：`rm -rf /*`、`rm -rf ~*` 會連 `rm -rf /tmp/build`、`rm -rf ~/proj/.venv` 都擋下。限制：只比對指令文字，擋不住變體 |
 | deny | `git add -A`、`git add .`、`git add --all`、`git commit -a`、`git commit -am` | 避免未檢查的 blanket staging（`/ship-pr` 只用明確路徑） |
 | stack | 各技術棧的測試 / lint / migration 指令；破壞性指令（如 `alembic downgrade`）deny | 見 `settings.stack.json` |
 

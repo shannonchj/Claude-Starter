@@ -139,7 +139,7 @@ def _optional_hooks_example():
 
 def test_optional_hooks_example():
     hooks = _optional_hooks_example()["hooks"]
-    assert set(hooks) == {"SessionStart", "Notification"}
+    assert set(hooks) == {"Notification"}  # SessionStart 已註冊在共用 settings.json
     for entries in hooks.values():
         for entry in entries:
             for h in entry["hooks"]:
@@ -312,6 +312,34 @@ def test_discard_and_merge_denied():
     assert not [r for r in settings["permissions"]["ask"] if r.startswith("Bash(git restore")]
 
 
+# 沒有全域 guard 時的補底（部署流程改善第 1b 項）：只比對指令文字，擋不住變體
+FALLBACK_DENY = [
+    "Bash(git push --force*)",
+    "Bash(git push -f*)",
+    "Bash(git push * --force*)",
+    "Bash(git push * -f*)",
+    "Bash(git push * main)",
+    "Bash(git push * master)",
+    "Bash(git push * HEAD:main*)",
+    "Bash(git push * HEAD:master*)",
+    "Bash(rm -rf /)",
+    "Bash(rm -rf / *)",
+    "Bash(rm -rf ~)",
+    "Bash(rm -rf ~/)",
+    "Bash(chmod 777 *)",
+]
+
+
+def test_fallback_deny_without_global_guard():
+    settings = json.loads((REPO / "core" / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    deny = settings["permissions"]["deny"]
+    for rule in FALLBACK_DENY:
+        assert rule in deny, rule
+    assert len(deny) == len(set(deny))
+    # rm 規則不用萬用字元結尾，避免擋下 rm -rf /tmp/build、rm -rf ~/proj/.venv 這類日常清理
+    assert not [r for r in deny if r.startswith(("Bash(rm -rf /*", "Bash(rm -rf ~*"))]
+
+
 def test_ship_pr_does_not_need_denied_git_commands():
     text = (REPO / "core" / ".claude" / "skills" / "ship-pr" / "SKILL.md").read_text(
         encoding="utf-8"
@@ -344,7 +372,24 @@ def _pre_tool_bash_matchers(settings):
 def test_project_settings_have_no_bash_pre_tool_hook(path):
     """專案層註冊 Bash（或不限 matcher）的 PreToolUse hook 時，內建 /steward 的 watch 會拒絕啟動。"""
     settings = json.loads(path.read_text(encoding="utf-8"))
-    assert not _pre_tool_bash_matchers(settings)
+    assert not _pre_tool_bash_matchers(settings), NO_BASH_HOOK_REASON
+
+
+NO_BASH_HOOK_REASON = (
+    "進 git 的專案 settings 不可註冊 Bash PreToolUse hook：/steward 的 watch 會拒絕啟動，"
+    "/ship-pr → /steward 交付流程中斷（719e4e0 因此把 block_dangerous_bash.py 移到全域層）。"
+    "需要專案層 guard 時用 --with-bash-guard（只寫 settings.local.json）"
+)
+
+
+def test_generated_project_settings_have_no_bash_pre_tool_hook(tmp_path, monkeypatch):
+    """產生後（core + 每個 stack 合併）進 git 的 settings 也不可有；--with-bash-guard 只影響 settings.local.json。"""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+    for stack in cli.available_stacks():
+        target = tmp_path / stack
+        assert cli.main(["--stack", stack, "--target", str(target), "--with-bash-guard"]) == 0
+        settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        assert not _pre_tool_bash_matchers(settings), (stack, NO_BASH_HOOK_REASON)
 
 
 def test_bash_guard_registered_globally():

@@ -18,6 +18,11 @@ from claude_starter.cli import DEFAULT_STACK, apply, print_stacks, use_utf8_stdi
 
 def main() -> int:
     use_utf8_stdio()
+    print(
+        "注意：init.py 將在下一個主版本移除；請改用 `claude-starter`（uv tool install），"
+        "或安裝後執行 `python3 -m claude_starter`",
+        file=sys.stderr,
+    )
     parser = argparse.ArgumentParser(description="claude-starter 初始化（舊用法）")
     parser.add_argument(
         "args",

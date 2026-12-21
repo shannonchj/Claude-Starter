@@ -26,6 +26,14 @@ packages = ["src/claude_starter"]
 [tool.hatch.build.targets.wheel.force-include]
 "core" = "claude_starter/templates/core"
 "stacks" = "claude_starter/templates/stacks"
+# 全域層（claude-starter user install）；逐檔列出，不含個人資料的 user/workspace/。
+# 新增 user/hooks/*.py 時要加在這裡（tests/test_packaging.py 檢查）
+"user/CLAUDE.md" = "claude_starter/templates/user/CLAUDE.md"
+"user/settings.json" = "claude_starter/templates/user/settings.json"
+"user/settings.sandbox.json" = "claude_starter/templates/user/settings.sandbox.json"
+"user/hooks/block_dangerous_bash.py" = "claude_starter/templates/user/hooks/block_dangerous_bash.py"
+"user/hooks/check_env.py" = "claude_starter/templates/user/hooks/check_env.py"
+"user/hooks/guard_secrets.py" = "claude_starter/templates/user/hooks/guard_secrets.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

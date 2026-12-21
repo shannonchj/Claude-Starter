@@ -43,13 +43,14 @@
 | `block_dangerous_bash.py`（**全域層**，不在本資料夾） | PreToolUse / `Bash` | `tool_input.command`、`cwd` | exit 2（fail-closed） | 安全 guard；見下一節 |
 | `protect_files.py` | PreToolUse / `Read\|Edit\|MultiEdit\|Write\|Grep` | `tool_input.file_path`、Grep 為 `tool_input.path` | exit 2（fail-closed） | 安全 guard |
 | `ruff_format.py`（python-fastapi stack） | PostToolUse / `Edit\|MultiEdit\|Write` | `tool_input.file_path` | exit 0（不做事） | 格式化不是安全控制，不應卡住工作 |
+| `session_start.py` | SessionStart / `startup\|resume\|clear\|compact` | 不讀輸入 | exit 0 | 以 `soft` 啟動；最多 3 行：git branch 與未提交檔案數、是否有 `docs/progress.md`、這台電腦沒有部署全域 guard 時的警告（雲端不提示）。不列檔名、不讀 progress 內容、不寫入任何檔案（git 使用 `--no-optional-locks`） |
 | `stop_check.py` | Stop | `session_id`、`cwd` | 照常執行 `scripts/check.sh`（不依賴輸入） | 以 `soft` 啟動：hook 本身出錯時放行，避免 Stop 無限循環；最後防線是 CI |
 
 fail-closed 的副作用：若 Claude Code 未來改變 hook 輸入格式，所有 Bash / 檔案操作都會被擋，stderr 會提示更新 claude-starter 或用 `/hooks` 暫時停用。
 
 ## block_dangerous_bash.py：heuristic guard，不是 sandbox
 
-**位置**：全域層。claude-starter 的 `scripts/install_user.py install` 把它部署到 `~/.claude/hooks/`，註冊在 `~/.claude/settings.json`，以絕對路徑的 Python 執行（不經過 `run_hook.sh`），對這台電腦的所有專案生效。
+**位置**：全域層。`claude-starter user install` 把它部署到 `~/.claude/hooks/`，註冊在 `~/.claude/settings.json`，以絕對路徑的 Python 執行（不經過 `run_hook.sh`），對這台電腦的所有專案生效。
 
 **為什麼不放專案層**：專案 `.claude/settings.json` 註冊 matcher 含 `Bash` 的 PreToolUse hook 時，內建 `/steward` 的 watch 會拒絕啟動（腳本在 checkout 裡，合併 PR 就可能改掉它）。所以專案層只保留 `protect_files.py`（檔案工具）與 Stop hook，**不要在專案層新增 Bash 的 PreToolUse hook**（`tests/test_template_structure.py` 檢查）。代價：雲端 session、Project thread、沒有執行 `install_user.py` 的電腦都沒有這個 guard，只剩 permission deny、CI 與 branch ruleset。
 
@@ -129,21 +130,25 @@ push 到 main 的繞過，真正的防線是 GitHub 端的 branch protection（�
 
 ## 可選 hooks（預設不啟用）
 
-`session_start.py` 與 `notify.py` **預設不複製**到專案（「複製到專案就要註冊，不註冊就不複製」）。需要時用產生器參數：
+`notify.py` 與專案層的 `block_dangerous_bash.py` **預設不複製**到專案（「複製到專案就要註冊，不註冊就不複製」）。需要時用產生器參數：
 
 ```bash
-claude-starter --with-session-start          # 複製 session_start.py
 claude-starter --with-notify                 # 複製 notify.py（Windows 不支援通知，見下表）
+claude-starter --with-bash-guard             # 複製 block_dangerous_bash.py（此專案的 /steward watch 將無法啟動）
 ```
 
-指定的腳本會複製到 `.claude/hooks/`，並註冊到個人的 `.claude/settings.local.json`（不進 git，已列在 `.gitignore`；各層 settings 的 hooks 會合併，不會取代專案的 hooks）。註冊內容來自 `.claude/settings.local.json.example`，也可以手動複製該檔使用。
+指定的腳本會複製到 `.claude/hooks/`，並註冊到個人的 `.claude/settings.local.json`（不進 git，已列在 `.gitignore`；各層 settings 的 hooks 會合併，不會取代專案的 hooks）。`notify.py` 的註冊內容來自 `.claude/settings.local.json.example`，也可以手動複製該檔使用。
+
+`--with-bash-guard` 只給不用 `/steward`、又無法部署全域層的機器（例如共用的建置機）：專案層只要註冊 Bash 的 PreToolUse hook（含 `settings.local.json`），`/steward` 的 watch 就會拒絕啟動。進 git 的 `settings.json` 一律不註冊 Bash hook（`tests/test_template_structure.py` 檢查）。
+
+`session_start.py` 已改為預設註冊在共用的 `settings.json`，`--with-session-start` 保留但不再有作用。舊專案的 `settings.local.json` 若也註冊了它，Claude Code 會合併相同的 hook 指令，只執行一次；可以手動移除該段。
 
 Windows 使用者需要通知時，改用全域層（`~/.claude/settings.json`）的通知 hook，不要用 `notify.py`。
 
 | Hook | 做什麼 | 不做什麼 |
 |---|---|---|
-| `session_start.py` | 輸出最多 3 行：git branch、未提交的檔案數、是否有 `docs/progress.md` | 不列檔名、不讀 progress 內容、不寫入任何檔案（git 使用 `--no-optional-locks`） |
 | `notify.py` | macOS（osascript）/ Linux（notify-send）系統通知，文字依通知類型固定 | 通知不含任務內容（不轉送 message / title）；Windows 不支援通知，靜默略過 |
+| `block_dangerous_bash.py`（`--with-bash-guard`） | 與全域層同一份 guard，經 `run_hook.sh guard` 啟動（fail-closed） | 不註冊在進 git 的 settings |
 
 停用：從 `settings.local.json` 移除該段；暫時停用全部 hooks 可設 `"disableAllHooks": true`（Claude Code 無法只停用單一 hook 而保留設定）。
 

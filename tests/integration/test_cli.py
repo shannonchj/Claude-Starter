@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from conftest import REPO, cli, write
 
+from claude_starter import lockfile
+
 
 @pytest.fixture(autouse=True)
 def isolated_user_settings(tmp_path, monkeypatch):
@@ -23,6 +25,7 @@ REAL_FILES = [
     ".claude/hooks/protect_files.py",
     ".claude/hooks/ruff_format.py",
     ".claude/hooks/stop_check.py",
+    ".claude/hooks/session_start.py",
     "scripts/check.sh",
     ".github/workflows/ci.yml",
     ".github/workflows/claude-code-review.yml",
@@ -122,7 +125,11 @@ def test_generated_settings_valid(real_target):
         assert rule in deny, rule
     assert "Bash(uv run alembic downgrade:*)" in deny  # stack deny 也合併進來
     assert "sandbox" not in settings  # sandbox 不預設啟用
-    assert not {"SessionStart", "Notification"} & set(settings["hooks"])  # 可選 hooks 不預設註冊
+    assert "Notification" not in settings["hooks"]  # 可選 hooks 不預設註冊
+    assert [
+        hook_script(h)
+        for _, h in hook_commands({"hooks": {"S": settings["hooks"]["SessionStart"]}})
+    ] == ["session_start.py"]
     assert (real_target / ".claude" / "hooks" / "README.md").is_file()
     assert (real_target / "docs" / "security" / "security-model.md").is_file()
 
@@ -317,7 +324,7 @@ def test_force_keeps_custom_gitignore(fake_templates, tmp_path):
 # ---- 選用 hooks（D1、D2）與 stack rules / agents（F2）----
 
 
-OPTIONAL = (".claude/hooks/notify.py", ".claude/hooks/session_start.py")
+OPTIONAL = (".claude/hooks/notify.py", ".claude/hooks/block_dangerous_bash.py")
 
 
 def test_optional_hooks_not_copied_by_default(real_target):
@@ -330,11 +337,11 @@ def test_optional_hooks_not_copied_by_default(real_target):
     "flags,scripts,events",
     [
         (["--with-notify"], ["notify.py"], {"Notification"}),
-        (["--with-session-start"], ["session_start.py"], {"SessionStart"}),
+        (["--with-bash-guard"], ["block_dangerous_bash.py"], {"PreToolUse"}),
         (
-            ["--with-notify", "--with-session-start"],
-            ["notify.py", "session_start.py"],
-            {"Notification", "SessionStart"},
+            ["--with-notify", "--with-bash-guard"],
+            ["notify.py", "block_dangerous_bash.py"],
+            {"Notification", "PreToolUse"},
         ),
     ],
 )
@@ -343,7 +350,7 @@ def test_optional_hooks_registered(tmp_path, flags, scripts, events):
     assert cli.main(["--target", str(target), *flags]) == 0
     hooks = target / ".claude" / "hooks"
     present = {p.name for p in hooks.glob("*.py")}
-    for script in ("notify.py", "session_start.py"):
+    for script in ("notify.py", "block_dangerous_bash.py"):
         assert (script in present) == (script in scripts), script
     local = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     assert set(local["hooks"]) == events
@@ -351,7 +358,23 @@ def test_optional_hooks_registered(tmp_path, flags, scripts, events):
     assert registered == set(scripts)
     assert ".claude/settings.local.json" in (target / ".gitignore").read_text(encoding="utf-8")
     shared = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert not events & set(shared["hooks"])
+    assert "Notification" not in shared["hooks"]
+    assert "block_dangerous_bash.py" not in {hook_script(h) for _, h in hook_commands(shared)}
+
+
+def test_bash_guard_only_in_local_settings(tmp_path, capsys):
+    """--with-bash-guard：guard 註冊在 settings.local.json（Bash matcher、guard 模式），進 git 的 settings 不變。"""
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target), "--with-bash-guard"]) == 0
+    local = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    [(matcher, item)] = list(hook_commands(local))
+    assert matcher == "Bash"
+    assert item["command"] == LAUNCHER + "guard block_dangerous_bash.py"
+    copied = (target / ".claude" / "hooks" / "block_dangerous_bash.py").read_bytes()
+    assert copied == (REPO / "user" / "hooks" / "block_dangerous_bash.py").read_bytes()
+    assert "/steward watch 將無法啟動" in capsys.readouterr().err
+    shared = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert not [e for e in shared["hooks"]["PreToolUse"] if "Bash" in e.get("matcher", "")]
 
 
 def test_optional_hooks_merge_existing_local(tmp_path):
@@ -360,13 +383,154 @@ def test_optional_hooks_merge_existing_local(tmp_path):
         target / ".claude" / "settings.local.json",
         json.dumps({"permissions": {"allow": ["Bash(make:*)"]}}),
     )
-    assert cli.main(["--target", str(target), "--with-session-start"]) == 0
+    assert cli.main(["--target", str(target), "--with-notify"]) == 0
     local = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     assert local["permissions"]["allow"] == ["Bash(make:*)"]
-    assert "SessionStart" in local["hooks"]
-    assert cli.main(["--target", str(target), "--with-session-start"]) == 0
+    assert "Notification" in local["hooks"]
+    assert cli.main(["--target", str(target), "--with-notify"]) == 0
     again = json.loads((target / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     assert again == local
+
+
+def test_with_session_start_is_noop(tmp_path, capsys):
+    """session_start.py 已預設註冊；舊參數仍可用，只印提示，不產生 settings.local.json。"""
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target), "--with-session-start"]) == 0
+    assert "不再需要 --with-session-start" in capsys.readouterr().out
+    assert not (target / ".claude" / "settings.local.json").exists()
+    assert (target / ".claude" / "hooks" / "session_start.py").is_file()
+
+
+def test_warns_without_global_guard(tmp_path, capsys):
+    assert cli.main(["--target", str(tmp_path / "proj")]) == 0
+    captured = capsys.readouterr()
+    assert "沒有部署全域的危險指令 guard" in captured.err
+    assert "4b." in captured.out
+
+
+def test_no_warning_with_global_guard(tmp_path, isolated_user_settings, capsys):
+    deploy_global_guard(isolated_user_settings)
+    assert cli.main(["--target", str(tmp_path / "proj")]) == 0
+    captured = capsys.readouterr()
+    assert "沒有部署全域的危險指令 guard" not in captured.err
+    assert "4b." not in captured.out
+
+
+# ---- lock 檔 ----
+
+LOCK = ".claude/claude-starter.lock.json"
+# 不記 hash 的檔案：settings.json、.gitignore 走合併；settings.local.json 不列入；lock 本身
+NOT_IN_LOCK = {".claude/settings.json", ".gitignore", ".claude/settings.local.json", LOCK}
+
+
+def read_lock(target):
+    return json.loads((target / LOCK).read_text(encoding="utf-8"))
+
+
+def test_lock_lists_every_template_file(real_target):
+    lock = read_lock(real_target)
+    assert lock["schema"] == 1
+    assert lock["version"] == cli.__version__
+    assert lock["stack"] == "python-fastapi"
+    assert lock["options"] == []
+    files = set(tree(real_target)) - NOT_IN_LOCK
+    assert set(lock["files"]) == files
+    for rel, entry in lock["files"].items():
+        assert entry["origin"] == "template", rel
+        assert entry["sha256"] == lockfile.hash_file(real_target / rel), rel
+    claude_md = lock["files"]["CLAUDE.md"]
+    assert claude_md["merge"] == "sections"
+    assert "## Quality Gate" in claude_md["sections"] and "" in claude_md["sections"]
+    assert "session_start.py" in lock["managed"]["settings"]["hooks"]
+    assert "Bash(git push --force*)" in lock["managed"]["settings"]["permissions"]["deny"]
+    assert ".claude/settings.local.json" in lock["managed"]["gitignore"]
+    assert (real_target / LOCK).read_bytes().count(b"\r\n") == 0
+
+
+def test_lock_unchanged_on_rerun(real_target, capsys):
+    before = (real_target / LOCK).read_bytes()
+    for _ in range(2):
+        assert cli.main(["--target", str(real_target)]) == 0
+        assert (real_target / LOCK).read_bytes() == before
+    assert f"已是最新：{LOCK}" in capsys.readouterr().out
+
+
+def test_lock_keeps_hash_of_modified_file(real_target):
+    """使用者改過的檔案重跑時被略過，lock 保留寫入當下的 hash（之後才能判斷為已修改）。"""
+    original = read_lock(real_target)["files"]["CLAUDE.md"]
+    write(real_target / "CLAUDE.md", "# 改過\n")
+    assert cli.main(["--target", str(real_target)]) == 0
+    assert read_lock(real_target)["files"]["CLAUDE.md"] == original
+    assert lockfile.classify(read_lock(real_target), real_target, "CLAUDE.md") == lockfile.MODIFIED
+
+
+def test_lock_force_records_new_hash(real_target):
+    write(real_target / "REVIEW.md", "# 改過\n")
+    assert cli.main(["--target", str(real_target), "--force"]) == 0
+    entry = read_lock(real_target)["files"]["REVIEW.md"]
+    assert entry["sha256"] == lockfile.hash_file(real_target / "REVIEW.md")
+
+
+def test_lock_preexisting_and_identical(tmp_path):
+    """產生前已存在：內容不同記為 preexisting（不記 hash），與模板相同記為 template。"""
+    target = tmp_path / "proj"
+    write(target / "CLAUDE.md", "# 我的專案\n")
+    reference = tmp_path / "ref"
+    assert cli.main(["--target", str(reference)]) == 0
+    same = ".claude/hooks/protect_files.py"
+    write(target / same, (reference / same).read_text(encoding="utf-8"))
+    assert cli.main(["--target", str(target)]) == 0
+    files = read_lock(target)["files"]
+    assert files["CLAUDE.md"] == {"origin": "preexisting"}
+    assert files[same] == read_lock(reference)["files"][same]
+
+
+def test_lock_legacy_project_marks_unknown(real_target, capsys):
+    """沒有 lock 的舊 claude-starter 專案重跑：與模板不同的既有檔案記為 unknown。"""
+    (real_target / LOCK).unlink()
+    write(real_target / "CLAUDE.md", "# 舊版模板或使用者修改\n")
+    assert cli.main(["--target", str(real_target)]) == 0
+    files = read_lock(real_target)["files"]
+    assert files["CLAUDE.md"] == {"origin": "unknown"}
+    assert files["REVIEW.md"]["origin"] == "template"  # 與模板相同
+    assert "無法判斷是否被修改" in capsys.readouterr().out
+
+
+def test_lock_options_persist(tmp_path):
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target), "--with-notify"]) == 0
+    assert cli.main(["--target", str(target), "--with-bash-guard"]) == 0
+    lock = read_lock(target)
+    assert lock["options"] == ["with-bash-guard", "with-notify"]
+    assert lock["files"][".claude/hooks/notify.py"]["origin"] == "template"
+    assert lock["files"][".claude/hooks/block_dangerous_bash.py"]["origin"] == "template"
+
+
+def test_lock_source_commit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_STARTER_SOURCE_COMMIT", "a" * 40)
+    target = tmp_path / "proj"
+    assert cli.main(["--target", str(target)]) == 0
+    assert read_lock(target)["source"] == {"url": None, "commit": "a" * 40, "dirty": False}
+    monkeypatch.setenv("CLAUDE_STARTER_SOURCE_COMMIT", "")
+    assert cli.main(["--target", str(tmp_path / "other")]) == 0
+    assert "之後 update 將沒有合併基準" in capsys.readouterr().err
+
+
+def test_no_lock_when_apply_fails(tmp_path, monkeypatch):
+    target = tmp_path / "proj"
+    write(target / ".claude" / "settings.json", "{}")
+    monkeypatch.setattr(cli, "merge_into_existing", lambda existing, template, managed: existing)
+    assert cli.main(["--target", str(target)]) == 1
+    assert not (target / LOCK).exists()
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]"])
+def test_invalid_lock_aborts_without_writing(tmp_path, capsys, content):
+    target = tmp_path / "proj"
+    write(target / LOCK, content)
+    assert cli.main(["--target", str(target)]) == 1
+    assert sorted(tree(target)) == [LOCK]
+    assert "未做任何修改" in capsys.readouterr().err
 
 
 def test_stack_rules_and_agents_copied(fake_templates, tmp_path):
@@ -459,7 +623,7 @@ def test_retired_bash_hook_kept_without_global(tmp_path, capsys, old):
     settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert old in [h["command"] for _, h in hook_commands(settings)]
     err = capsys.readouterr().err
-    assert "保留專案層的 block_dangerous_bash.py" in err and "install_user.py install" in err
+    assert "保留專案層的 block_dangerous_bash.py" in err and "claude-starter user install" in err
 
 
 def test_retired_bash_hook_kept_when_user_settings_invalid(tmp_path, isolated_user_settings):

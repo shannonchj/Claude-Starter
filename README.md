@@ -11,6 +11,9 @@ claude-starter/
 ├── pyproject.toml                # 打包設定：註冊 claude-starter 指令，core/、stacks/ 打包為模板
 ├── init.py                       # 舊用法相容入口（不需安裝）
 ├── src/claude_starter/cli.py     # 指令本體：core + 指定 stack → 目標專案
+├── src/claude_starter/lockfile.py  # 專案的 .claude/claude-starter.lock.json：模板版本、來源 commit、檔案 hash
+├── src/claude_starter/update.py    # claude-starter update：依 lock 分類檔案，計畫 → 在新分支套用
+├── src/claude_starter/base.py      # update 的合併基準：快取 clone + worktree 產生舊版模板
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
@@ -28,7 +31,7 @@ claude-starter/
 │   │   ├── hooks/
 │   │   │   ├── run_hook.sh               # 跨平台 Python 啟動器（guard fail-closed / soft 放行）
 │   │   │   ├── protect_files.py          # 擋讀寫機密檔（模式與全域 guard_secrets.py 一致）、擋手改 lockfile
-│   │   │   ├── session_start.py          # 選用：--with-session-start 才複製
+│   │   │   ├── session_start.py          # SessionStart：branch、progress、全域 guard 缺席警告
 │   │   │   └── notify.py                 # 選用：--with-notify 才複製（不支援 Windows）
 │   │   ├── skills/
 │   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
@@ -70,7 +73,7 @@ claude-starter/
 │       ├── hooks/ruff_format.py
 │       ├── rules/                # 路徑範圍規則 → .claude/rules/（api、database、testing）
 │       └── agents/migration-reviewer.md  # 唯讀 Alembic migration 審查
-├── user/                         # 全域層的唯一來源，用 scripts/install_user.py 部署
+├── user/                         # 全域層的唯一來源，用 claude-starter user install 部署（打包進 wheel，workspace/ 除外）
 │   ├── CLAUDE.md                 # 個人全域偏好 → ~/.claude/CLAUDE.md
 │   ├── settings.json             # 全域機密 deny、autoMode 規則 + guard hook（合併進 ~/.claude/settings.json）
 │   ├── settings.sandbox.json     # OS 沙箱設定（只在 macOS / Linux 合併；--no-sandbox 略過）
@@ -81,7 +84,7 @@ claude-starter/
 │   └── workspace/                # Workspace 資料夾層（Work、Sandbox、Notes、Data），--workspace 時部署；不進 git，只留在本機
 ├── scripts/
 │   ├── verify.py                 # Quality Gate 唯一入口
-│   └── install_user.py           # user/ → ~/.claude/ 與 Workspace（diff / install）
+│   └── install_user.py           # 舊用法相容入口：轉呼叫 claude_starter.user（diff / install）
 ├── CLAUDE.md、.claude/settings.json  # 本 repo 自身的規則（meta 層）
 ```
 
@@ -141,17 +144,27 @@ python3 init.py <stack> ../my-project [--force]
 
 ### 選用 hooks
 
-`session_start.py`、`notify.py` 預設不複製。需要時加 `--with-session-start`、`--with-notify`：複製腳本並註冊到 `.claude/settings.local.json`（不進 git）。`notify.py` 不支援 Windows，Windows 請改用全域層的通知 hook。
+`notify.py` 預設不複製，需要時加 `--with-notify`：複製腳本並註冊到 `.claude/settings.local.json`（不進 git）。`notify.py` 不支援 Windows，Windows 請改用全域層的通知 hook。
+
+`--with-bash-guard`：把危險指令 guard 註冊到 `settings.local.json`，給不用 `/steward`、又無法部署全域層的機器；此專案的 `/steward` watch 將無法啟動。`session_start.py` 已預設註冊，`--with-session-start` 不再需要。各執行環境的危險指令防護見 `core/docs/security/security-model.md`「危險指令防護的分佈」。
 
 ### 全域設定與 Workspace
 
 ```bash
-py -3 scripts/install_user.py diff                              # 比對 user/ 與 ~/.claude
-py -3 scripts/install_user.py install                           # 逐一確認後寫入，先備份
-py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比對 Workspace 資料夾層
+claude-starter user diff                                    # 比對 user/ 與 ~/.claude
+claude-starter user install                                 # 逐一確認後寫入，先備份
+claude-starter user install --workspace <目的地> --workspace-from <本機資料夾或私有 git repo>
 ```
 
-用系統 Python 執行：hook 指令會寫入這個直譯器的絕對路徑（不經過 sh，Windows 原生可用）。`settings.json` 只合併 `permissions.deny`、`autoMode` 的四個清單（去重聯集，第一項固定為 `"$defaults"`）與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`autoMode` 只從使用者層讀取，部署後執行 `claude auto-mode critique` 檢查規則，`claude auto-mode defaults` 對照內建規則；自動化腳本用 `claude -p` 時加 `--permission-mode auto`。`verify.py` 會檢查已部署的檔案是否漂移。
+`user/` 打包在 `claude-starter` 裡，換新電腦只要 `uv tool install` 一次，不必 clone。clone 後的舊用法 `py -3 scripts/install_user.py diff|install` 仍可用。
+
+hook 指令會寫入 Python 的絕對路徑（不經過 sh，Windows 原生可用）：預設為執行指令的直譯器，在 venv（包含 uv tool 的環境）中改用它的 base 直譯器，移除 claude-starter 後 hook 仍可執行；要指定時加 `--python`。
+
+**Workspace**：個人資料夾結構不進公開 repo。來源依序為 `--workspace-from`（本機資料夾，或 git URL 會先 clone 到暫存資料夾）→ 從 clone 執行時 repo 的 `user/workspace/`（印出「使用 <路徑> 作為 workspace 來源」；依套件檔案位置判斷，不看目前所在的資料夾，所以 `uv tool install` 的版本不會使用）→ 都沒有就印出「未指定 workspace 來源，沒有部署任何檔案」。只部署資料夾結構與各資料夾的 `CLAUDE.md`、`.claude/settings.json`，不搬內容檔案，也不刪除目的地的檔案。
+
+**寫入規則**：內容不同的既有檔案先顯示 diff、逐一詢問，同意後備份到 `~/.claude/backup-<時間>/` 再覆蓋；`--yes` 不詢問（仍備份）。沒有終端機可以回答（例如由 Claude 或腳本執行）又沒加 `--yes` 時，不等待輸入：只建立缺少的檔案與資料夾，內容不同的既有檔案全部跳過並列出清單。
+
+`settings.json` 只合併 `permissions.deny`、`autoMode` 的四個清單（去重聯集，第一項固定為 `"$defaults"`）與 claude-starter 管理的 hooks，model、theme、statusLine、其他 hooks 保留。`autoMode` 只從使用者層讀取，部署後執行 `claude auto-mode critique` 檢查規則，`claude auto-mode defaults` 對照內建規則；自動化腳本用 `claude -p` 時加 `--permission-mode auto`。`verify.py` 會檢查已部署的檔案是否漂移。
 
 **Windows 需求**：專案層的 hooks 透過 `sh` 啟動，需要 Git for Windows。
 
@@ -161,9 +174,10 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 2. 組合 `CLAUDE.md`：`CLAUDE.stack.md` 中與 `CLAUDE.base.md` 同名的 `##` 段落（「環境與指令」「目錄」）取代 base 的佔位內容，其他段落（「技術棧規則」）插入 `@@STACK@@` 位置
 3. 組合 `REVIEW.md`：用 `stacks/<stack>/review-scope.txt` 取代 `review-scope` 區塊（沒有就用 core 的通用預設）
 4. 合併 `core/.claude/settings.json` 與 `stacks/<stack>/settings.stack.json`（權限清單去重、hooks 依事件合併），再合併進既有 `.claude/settings.json`（保留既有設定，舊格式的 hook 指令會被替換；既有檔案不是合法 JSON 時不寫入任何檔案並以 exit 1 結束）
-5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`，`scripts/` 到專案根目錄（`*.sh` 設為可執行）、`github/` 到 `.github/`、`docs/` 到 `docs/`；`.github/CODEOWNERS` 由 core 版本接上 stack 的 `codeowners.txt`；`notify.py`、`session_start.py` 只在指定 `--with-*` 時複製
+5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`，`scripts/` 到專案根目錄（`*.sh` 設為可執行）、`github/` 到 `.github/`、`docs/` 到 `docs/`；`.github/CODEOWNERS` 由 core 版本接上 stack 的 `codeowners.txt`；`notify.py`、專案層的 `block_dangerous_bash.py` 只在指定 `--with-*` 時複製
 6. 合併 `core/.gitignore` 與 `stacks/<stack>/gitignore`，只追加目標專案缺少的規則
 7. hooks 指令一律透過 `.claude/hooks/run_hook.sh` 啟動，由它在執行時尋找 Python 3，產生的 `settings.json` 與平台無關（見 `core/.claude/hooks/README.md`「啟動器」）
+8. 全部寫完後寫入 `.claude/claude-starter.lock.json`（進 git）：claude-starter 版本、來源 commit（從 git 安裝時讀安裝資訊，clone 執行時用 `git rev-parse`；模板有未 commit 的修改時標為 `dirty`）、stack、`--with-*` 參數，以及每個模板檔寫入當下的 sha256（CRLF 視同 LF；CLAUDE.md 另記每個 `##` 段落）。產生前已存在、內容與模板不同的檔案記為 `preexisting`，之後不碰；沒有 lock 的舊專案重跑時記為 `unknown`。`settings.json`、`.gitignore` 不記 hash，只在 `managed` 記模板加入的規則。重跑時內容相同就不重寫；中途失敗不寫 lock
 
 ## 初始化後的檢查清單
 
@@ -181,7 +195,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
   - 改了 workflow 的 PR 本身不會被 review，改 workflow 要單獨開 PR
 - [ ] 視需要在 `.mcp.json` 加入 MCP 伺服器（GitHub、PostgreSQL…）
 - [ ] 第一次使用時執行 `/hooks` 確認 hooks 已載入
-- [ ] 執行 `py -3 scripts/install_user.py install` 部署全域設定（只需做一次；user/ 更新後再執行）
+- [ ] 執行 `claude-starter user install` 部署全域設定（每台電腦一次；`uv tool upgrade` 後再執行）
 
 ## 日常流程
 
@@ -223,7 +237,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 
 前置：Claude Code v2.1.333 以上、`gh` 2.63 以上並完成 `gh auth login`、git 2.38 以上；開沙箱的機器 remote 要用 HTTPS。專案若裝了 git hooks（例如 pre-commit 框架），watch 期間 Claude 無法自動推送修正（全域的 `block_dangerous_bash.py` 會擋），要由你在 session 中下訊息觸發。
 
-watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse hook，否則 `/steward` 拒絕啟動。所以危險指令 guard `block_dangerous_bash.py` 放在全域層，每台電腦要先執行一次 `scripts/install_user.py install`。
+watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse hook，否則 `/steward` 拒絕啟動。所以危險指令 guard `block_dangerous_bash.py` 放在全域層，每台電腦要先執行一次 `claude-starter user install`。
 
 ## 新增技術棧
 
@@ -239,7 +253,64 @@ watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse h
 
 ## 升級既有專案
 
-重新執行 `claude-starter` 會把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
+### claude-starter update（建議）
+
+```bash
+uv tool upgrade claude-starter
+cd my-project
+claude-starter doctor                 # 先看專案與這台電腦的狀態（只讀）
+claude-starter update                 # 只印計畫，不寫入
+claude-starter update --json          # 計畫輸出成 JSON
+claude-starter update --apply         # 在新分支 chore/claude-starter-v<版本> 套用並 commit
+claude-starter update --to v0.2.0     # 更新到指定的 tag 或 commit（預設為目前安裝的版本）
+claude-starter update --assume-ref auto            # 沒有 lock 的舊專案：在模板歷史中反推基準
+claude-starter update --apply --backup-dir ../bk   # 非 git 專案：先備份再寫入
+claude-starter update --apply --prune-settings     # 一併移除新版已拿掉的權限規則與 hook
+```
+
+update 比對三件事：lock 記的 hash、磁碟上的檔案、目前安裝的新版模板。
+
+| 情況 | 動作 |
+|---|---|
+| 新版新增、專案沒有 | 寫入 |
+| 未修改、模板有變 | 直接更新 |
+| 已與新版相同 | 只更新 lock |
+| 使用者改過、模板沒變 | 不動 |
+| 使用者改過、模板也有變 | 三方合併：乾淨就寫入原檔；有衝突或取不到基準時不動，新版另存 `<檔名>.starter-new`（不把衝突標記寫進原檔） |
+| 新版新增、但專案已有不同內容的同名檔 | 不動，另存 `.starter-new` |
+| 新版已移除：未修改 / 已修改 | 刪除 / 不動 |
+| 使用者已刪除 | 不補回 |
+| `preexisting`、`settings.local.json`、`CLAUDE.local.md` | 永遠不動 |
+
+**合併基準**：依序用檔案記的 `base`、lock 的 `source.commit`（`dirty` 時不用）、tag `v<lock 版本>`。在 `~/.cache/claude-starter/`（`CLAUDE_STARTER_CACHE` 可改）維護來源 repo 的 `--filter=blob:none` 快取 clone，缺少該 commit 才 fetch，之後可離線執行；用 `git worktree` 取出舊版並執行它的 `init.py` 產生舊版模板（會執行該 commit 的程式碼），選用 hook 用 `git show` 取檔。只有需要合併時才取得基準。CLAUDE.md 依 `##` 段落合併：使用者沒動過的段落換成新版、模板沒變的段落保留、模板新增的段落插在對應位置；兩邊都改過的段落才需要基準做段落內合併，合不了就整個檔案另存 `.starter-new` 並列出衝突段落。
+
+**版本遷移**：每個版本在 `src/claude_starter/migrations/<版本>.json` 記錄改名、刪除的檔案與拿掉的 settings 項目。update 依版本順序套用 lock 版本（不含）到目標版本（含）之間的所有遷移檔，各版的 `notes` 印在計畫最上方。改名的檔案未修改才搬到新路徑；被改過或新路徑已存在時保留舊檔並列出。給人讀的版本紀錄在 `CHANGELOG.md`。
+
+`settings.json` 與 `.gitignore` 維持只增不減的合併；舊版加過、新版拿掉的規則與 hook 只列在計畫中，加 `--prune-settings` 才移除（使用者自己加的規則不受影響）。
+
+**沒有 lock 的舊專案**（或重跑時記為 `unknown` 的檔案）：預設一律不動，只新增缺少的檔案。`--assume-ref <commit 或 tag>` 以該版模板為基準（例如從專案的 git log 找出當初套用模板的日期，對應到 Claude-Starter 當天的 commit）；`--assume-ref auto` 對每個直接複製的模板檔，在模板歷史中找完全相同的版本（確定未修改），沒有就取差異最小的版本並標為「推測」，CLAUDE.md、REVIEW.md、CODEOWNERS 採用其他檔案最常對到的 commit。反推結果先印在計畫中，`--apply` 後才寫入 lock；不滿意時改用 `--assume-ref <commit>` 指定。
+
+`--apply` 前置檢查：git 專案必須工作目錄乾淨、目標分支不存在；非 git 專案必須加 `--backup-dir`（會被修改或刪除的檔案先複製到 `<dir>/backup-<時間>/`，並列出這次新增的檔案供回復；git 專案不使用它）。任一不符就不寫任何檔案。套用後若有 `scripts/check.sh` 會執行一次並印出結果（只報告；`--no-check` 略過），再 commit 成 `chore: update claude-starter templates to v<版本>`（`--no-commit` 略過）。`.starter-new` 也一併 commit，比對合併進原檔後刪除。不要這次更新：`git switch - && git branch -D <分支>`。
+
+### claude-starter doctor
+
+在專案內執行，只讀不寫，逐項輸出 OK / WARN / FAIL；任一 FAIL 就 exit 1，可放進 CI。預設不連網路，加 `--online` 才用 `git ls-remote` 查最新版 tag。
+
+| 檢查 | WARN / FAIL |
+|---|---|
+| 模板版本 | lock 版本落後已安裝的工具（WARN，列出各版 notes） |
+| 最新版 | `--online` 時有更新的 tag（WARN） |
+| lock 檔 | 不存在（WARN，提示 `--assume-ref auto`）；無法解析（FAIL） |
+| 全域層 | 未部署或有漂移（WARN） |
+| 全域 hook 的 Python | `claude-starter.json` 記的路徑不存在（FAIL） |
+| Bash guard | 全域層未部署（FAIL；只有 `settings.local.json` 註冊時 WARN），或專案共用的 settings 註冊了 guard（FAIL） |
+| `sh` | 找不到（FAIL；Windows 需要 Git for Windows） |
+| 沙箱依賴 | Linux / WSL2 缺 `bwrap` 或 `socat`（WARN） |
+| 待處理檔案 | 還有 `.starter-new`（WARN，列出清單） |
+
+### 重跑 claude-starter
+
+重新執行 `claude-starter` 會建立或更新 `.claude/claude-starter.lock.json`（被略過的檔案保留原本的 hash，供之後的 `claude-starter update` 判斷哪些檔案被改過），並把新的權限與 hook 註冊合併進既有的 `.claude/settings.json`；其他已存在的檔案仍不會被覆蓋，需要時加 `--force`（`--force` 也不會覆蓋 `settings.json`，一樣是合併）。
 
 `CLAUDE.md` 等其他檔案的模板更新不會自動進入既有專案，需要時手動合併，例如：
 
@@ -282,6 +353,7 @@ uv run python scripts/verify.py validate-template  # 模板結構、skill / agen
 - 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
 - CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13，執行 `verify`）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
 - 規格與計畫：`docs/specs/`；待手動驗證項目：`docs/testing/manual-verification.md`
+- 發版：改 `src/claude_starter/__init__.py` 的 `__version__` → 新增 `src/claude_starter/migrations/<版本>.json`（沒有變動也放空清單）→ 在 `CHANGELOG.md` 加一段 → 跑 verify → 合併後在 main 打 tag `v<版本>` 並 push（`update` 取得合併基準時用到）。`tests/test_packaging.py` 檢查遷移檔與 CHANGELOG 的版號
 - 修改 `core/.claude/skills/` 或其依賴的 agent / 規則後，依 `docs/testing/skill-evals/` 的 scenario 重跑回歸評估（人工，每個 scenario 至少 2 次），結果寫進 `results/`
 
 ## 節省 token 的原則（維護模板時請遵守）

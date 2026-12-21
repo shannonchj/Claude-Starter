@@ -14,6 +14,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from . import __version__, lockfile
+
 
 def _templates_root() -> Path:
     """安裝後的模板在套件內的 templates/；在 repo 中開發時直接用 repo 根目錄。"""
@@ -24,18 +26,39 @@ def _templates_root() -> Path:
 
 
 ROOT = _templates_root()
+PACKAGED = ROOT.name == "templates"
 CORE = ROOT / "core"
 STACKS = ROOT / "stacks"
 MARKER = "<!-- @@STACK@@ -->"
 # 與 core/.github/scripts/review_plan.py 的 SCOPE_BLOCK 相同
 SCOPE_BLOCK = re.compile(r"^```review-scope[ \t]*\r?\n(.*?)^```", re.MULTILINE | re.DOTALL)
 DEFAULT_STACK = "python-fastapi"
-# 選用 hook：預設不複製；指定時複製腳本並註冊到 .claude/settings.local.json（不進 git）
+GUARD = "block_dangerous_bash.py"
+# 選用 hook：預設不複製；指定時複製腳本並註冊到 .claude/settings.local.json（不進 git）。
+# 名稱 → (腳本, 來源資料夾相對於模板根目錄)。註冊內容見 optional_local_settings()
 OPTIONAL_HOOKS = {
-    "notify": ("notify.py", "Notification"),
-    "session-start": ("session_start.py", "SessionStart"),
+    "notify": ("notify.py", "core/.claude/hooks"),
+    # 專案層的 Bash guard 會讓內建 /steward 的 watch 拒絕啟動，所以只放 settings.local.json，給不用
+    # /steward 又無法部署全域層的機器（正本在 user/hooks/，打包進 wheel 的 templates/user/hooks/）
+    "bash-guard": (GUARD, "user/hooks"),
 }
 LOCAL_EXAMPLE = ".claude/settings.local.json.example"
+BASH_GUARD_LOCAL = {
+    "hooks": {
+        "PreToolUse": [
+            {
+                "matcher": "Bash",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh guard '
+                        + GUARD,
+                    }
+                ],
+            }
+        ]
+    }
+}
 # stack 中複製到 .claude/<sub>/ 的子資料夾，與複製到專案根目錄的子資料夾（stack 名稱 → 目標路徑）
 CLAUDE_SUBDIRS = ("hooks", "skills", "agents", "rules")
 ROOT_SUBDIRS = {"scripts": "scripts", "github": ".github", "docs": "docs"}
@@ -318,6 +341,46 @@ def split_sections(text: str):
     return sections
 
 
+def claude_md_section_list(text: str):
+    """切成 [(key, 標題行, 內容)]，保留順序：key 為 "" 表示第一個 `##` 之前的內容（標題行為 None）。
+
+    只認 code fence 外的 `## `；內容去掉前後空行（CRLF 視同 LF）。重複的標題 key 加上 ` (2)`、` (3)`。
+    """
+    lines = text.splitlines()
+    parts, heading, body = [], None, []
+    for line, outside in zip(lines, _outside_fence(lines)):
+        if _is_heading(line, outside):
+            parts.append((heading, body))
+            heading, body = line.strip(), []
+        else:
+            body.append(line)
+    parts.append((heading, body))
+    result, seen = [], set()
+    for heading, body in parts:
+        key, name, n = heading or "", heading or "", 1
+        while name in seen:
+            n += 1
+            name = f"{key} ({n})"
+        seen.add(name)
+        result.append((name, heading, "\n".join(body).strip("\n")))
+    return result
+
+
+def claude_md_sections(text: str) -> dict:
+    """lock 用的段落 hash：{"": 第一個 `##` 之前的內容, "<完整 ## 標題行>": 段落內容}（見 claude_md_section_list）。"""
+    return {key: lockfile.hash_text(body) for key, _, body in claude_md_section_list(text)}
+
+
+def join_claude_md_sections(sections) -> str:
+    """claude_md_section_list 的反向：段落之間空一行。"""
+    blocks = []
+    for _, heading, body in sections:
+        block = "\n".join(part for part in (heading, body) if part)
+        if block:
+            blocks.append(block)
+    return "\n\n".join(blocks) + "\n"
+
+
 def merge_claude_md(base: str, stack: str) -> str:
     """stack 中與 base 同名的 `##` 段落取代 base 內容，其餘段落插入 MARKER 位置。
 
@@ -440,13 +503,15 @@ def merge_gitignore(target: Path, sources):
         print(f"  更新：.gitignore（新增 {added} 條規則）")
 
 
-def write_if_allowed(path: Path, content: str, force: bool, label: str):
+def write_if_allowed(path: Path, content: str, force: bool, label: str) -> bool:
+    """回傳是否寫入。"""
     if path.exists() and not force:
         print(f"  略過（已存在）：{label}")
-        return
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     print(f"  產生：{label}")
+    return True
 
 
 def read_settings(path: Path):
@@ -489,22 +554,31 @@ def print_stacks():
 
 
 def optional_local_settings(selected) -> dict:
-    """從 settings.local.json.example 取出指定選用 hook 的註冊段落。"""
-    example = json.loads((CORE / LOCAL_EXAMPLE).read_text(encoding="utf-8"))
-    events = {OPTIONAL_HOOKS[name][1] for name in selected}
-    return {"hooks": {e: v for e, v in example.get("hooks", {}).items() if e in events}}
+    """指定選用 hook 的註冊段落：notify 取自 settings.local.json.example，bash-guard 為 BASH_GUARD_LOCAL。"""
+    result = {"hooks": {}}
+    if "notify" in selected:
+        example = json.loads((CORE / LOCAL_EXAMPLE).read_text(encoding="utf-8"))
+        result["hooks"]["Notification"] = example["hooks"]["Notification"]
+    if "bash-guard" in selected:
+        result = merge_settings(result, BASH_GUARD_LOCAL)
+    return result
 
 
-def install_optional_hooks(target: Path, selected, force: bool):
+def install_optional_hooks(target: Path, selected, force: bool, recorder=None):
     for name in selected:
-        script = OPTIONAL_HOOKS[name][0]
-        dst = target / ".claude" / "hooks" / script
+        script, source = OPTIONAL_HOOKS[name]
+        rel = f".claude/hooks/{script}"
+        dst = target / rel
         if dst.exists() and not force:
-            print(f"  略過（已存在）：.claude/hooks/{script}")
+            print(f"  略過（已存在）：{rel}")
+            if recorder is not None:
+                recorder.skipped(rel, dst, (ROOT / source / script).read_bytes())
         else:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(CORE / ".claude" / "hooks" / script, dst)
-            print(f"  複製：.claude/hooks/{script}")
+            shutil.copy2(ROOT / source / script, dst)
+            print(f"  複製：{rel}")
+            if recorder is not None:
+                recorder.written(rel, dst)
     local_path = target / ".claude" / "settings.local.json"
     current = json.loads(local_path.read_text(encoding="utf-8")) if local_path.exists() else {}
     merged = merge_settings(current, optional_local_settings(selected))
@@ -513,6 +587,57 @@ def install_optional_hooks(target: Path, selected, force: bool):
             json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         print("  更新：.claude/settings.local.json（註冊選用 hooks，不進 git）")
+    if "bash-guard" in selected:
+        print(
+            f"  注意：{GUARD} 註冊在專案層（settings.local.json），此專案的 /steward watch 將無法啟動",
+            file=sys.stderr,
+        )
+
+
+def template_settings(stack_dir: Path) -> dict:
+    """core 的 settings.json 合併 stack 的 settings.stack.json。"""
+    settings = json.loads((CORE / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    stack_settings_path = stack_dir / "settings.stack.json"
+    if stack_settings_path.exists():
+        settings = merge_settings(
+            settings, json.loads(stack_settings_path.read_text(encoding="utf-8"))
+        )
+    return settings
+
+
+def gitignore_sources(stack_dir: Path):
+    return [CORE / ".gitignore", stack_dir / "gitignore"]
+
+
+def record_text(recorder, target: Path, rel: str, content: str, force: bool, sections=None):
+    """write_if_allowed 並把結果記進 lock。"""
+    path = target / rel
+    if write_if_allowed(path, content, force, rel):
+        recorder.written(rel, path, sections)
+    else:
+        recorder.skipped(rel, path, content.encode("utf-8"), sections)
+
+
+def managed_entries(settings: dict, sources) -> dict:
+    """lock 的 managed：模板加入 settings.json 的權限規則、hook 腳本、skillOverrides，與 .gitignore 規則。
+
+    update 用它判斷哪些項目是 claude-starter 加的（新版拿掉時才能列為可移除）。sources：gitignore 來源檔。
+    """
+    perms = settings.get("permissions") or {}
+    rules = []
+    for src in sources:
+        if src.exists():
+            for line in src.read_text(encoding="utf-8").splitlines():
+                if line.strip() and not line.startswith("#") and line not in rules:
+                    rules.append(line)
+    return {
+        "settings": {
+            "permissions": {k: list(v) for k, v in sorted(perms.items()) if isinstance(v, list)},
+            "hooks": sorted(hook_scripts(settings)),
+            "skillOverrides": sorted(settings.get("skillOverrides") or {}),
+        },
+        "gitignore": rules,
+    }
 
 
 def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
@@ -539,6 +664,15 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
                 file=sys.stderr,
             )
             return 1
+    try:
+        previous_lock = lockfile.load(target)
+    except ValueError as exc:
+        print(f"{exc}，未做任何修改；請修正或刪除該檔後重跑", file=sys.stderr)
+        return 1
+    # 沒有 lock、但已經是 claude-starter 專案（有啟動器）：已存在且與模板不同的檔案記為 unknown
+    legacy = previous_lock is None and (target / ".claude" / "hooks" / "run_hook.sh").exists()
+    recorder = lockfile.Recorder((previous_lock or {}).get("files"), legacy)
+
     target.mkdir(parents=True, exist_ok=True)
     print(f"套用 core + {stack} → {target}")
 
@@ -548,19 +682,26 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         target,
         force,
         skip={"CLAUDE.base.md", "REVIEW.md", ".claude/settings.json", ".gitignore", CODEOWNERS}
-        | {f".claude/hooks/{script}" for script, _ in OPTIONAL_HOOKS.values()},
+        | {
+            f".claude/hooks/{script}"
+            for script, source in OPTIONAL_HOOKS.values()
+            if source == "core/.claude/hooks"
+        },
     )
     for f in copied:
         print(f"  複製：{f}")
+        recorder.written(f, target / f)
     for f in skipped:
         print(f"  略過（已存在）：{f}")
+        recorder.skipped(f, target / f, (CORE / f).read_bytes())
 
     # 2. 組合 CLAUDE.md：stack 的同名段落取代 base 佔位，其餘插入 @@STACK@@
     base = (CORE / "CLAUDE.base.md").read_text(encoding="utf-8")
     stack_md_path = stack_dir / "CLAUDE.stack.md"
     stack_md = stack_md_path.read_text(encoding="utf-8") if stack_md_path.exists() else ""
     claude_md_existed = (target / "CLAUDE.md").exists()
-    write_if_allowed(target / "CLAUDE.md", merge_claude_md(base, stack_md), force, "CLAUDE.md")
+    claude_md = merge_claude_md(base, stack_md)
+    record_text(recorder, target, "CLAUDE.md", claude_md, force, claude_md_sections(claude_md))
     if claude_md_existed and not force:
         print("    既有 CLAUDE.md 未修改，新增的段落請參考 README「升級既有專案」")
 
@@ -568,22 +709,17 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     review_md = inject_review_scope(
         (CORE / "REVIEW.md").read_text(encoding="utf-8"), stack_dir / "review-scope.txt"
     )
-    write_if_allowed(target / "REVIEW.md", review_md, force, "REVIEW.md")
+    record_text(recorder, target, "REVIEW.md", review_md, force)
 
     # 2c. CODEOWNERS：core 的強制層路徑 + stack 的 codeowners.txt
     if (CORE / CODEOWNERS).exists():
         codeowners = compose_codeowners(
             (CORE / CODEOWNERS).read_text(encoding="utf-8"), stack_dir / "codeowners.txt"
         )
-        write_if_allowed(target / CODEOWNERS, codeowners, force, CODEOWNERS)
+        record_text(recorder, target, CODEOWNERS, codeowners, force)
 
     # 3. 合併 settings.json
-    settings = json.loads((CORE / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    stack_settings_path = stack_dir / "settings.stack.json"
-    if stack_settings_path.exists():
-        settings = merge_settings(
-            settings, json.loads(stack_settings_path.read_text(encoding="utf-8"))
-        )
+    settings = template_settings(stack_dir)
     managed = hook_scripts(settings)
     if existing is None:
         final_settings = settings
@@ -597,7 +733,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         for script in kept:
             print(
                 f"  警告：保留專案層的 {script} 註冊：全域層尚未部署。"
-                "執行 claude-starter repo 的 scripts/install_user.py install 後重跑本指令即可移除；"
+                "執行 claude-starter user install 後重跑本指令即可移除；"
                 "保留時內建 /steward 的 watch 無法啟動",
                 file=sys.stderr,
             )
@@ -610,9 +746,9 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             added = sum(1 for h in _hook_items(final_settings) if h not in before)
             print(f"  合併：.claude/settings.json（新增 {rules} 條權限、{added} 個 hook）")
 
-    # 3b. 選用 hooks（--with-notify、--with-session-start）
+    # 3b. 選用 hooks（--with-notify、--with-bash-guard）
     if optional:
-        install_optional_hooks(target, optional, force)
+        install_optional_hooks(target, optional, force, recorder)
 
     # 4. 複製 stack 的 hooks / skills / agents / rules（rules 為路徑範圍規則，放到 .claude/rules/）
     destinations = [(sub, f".claude/{sub}") for sub in CLAUDE_SUBDIRS]
@@ -623,8 +759,10 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             c, s = copy_tree(src, target / dest, force)
             for f in c:
                 print(f"  複製：{dest}/{f}")
+                recorder.written(f"{dest}/{f}", target / dest / f)
             for f in s:
                 print(f"  略過（已存在）：{dest}/{f}")
+                recorder.skipped(f"{dest}/{f}", target / dest / f, (src / f).read_bytes())
 
     # hooks 與 scripts/*.sh 設為可執行
     hooks_dir = target / ".claude" / "hooks"
@@ -637,7 +775,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             h.chmod(h.stat().st_mode | 0o111)
 
     # 5. .gitignore：合併 core 與 stack 的規則，只追加目標專案缺少的行
-    merge_gitignore(target, [CORE / ".gitignore", stack_dir / "gitignore"])
+    merge_gitignore(target, gitignore_sources(stack_dir))
     if optional:
         ignored = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
         if ".claude/settings.local.json" not in ignored:
@@ -655,6 +793,46 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         print(f"警告：以下 hook 已複製但未註冊：{', '.join(missing)}", file=sys.stderr)
         return 1
 
+    # 7. lock 檔：所有檔案寫完才寫；前面任何一步失敗（return 1）都不會留下 lock
+    options = set((previous_lock or {}).get("options", [])) | {f"with-{n}" for n in optional}
+    source = lockfile.source_info(ROOT, PACKAGED)
+    lock = recorder.build(
+        __version__,
+        source,
+        stack,
+        options,
+        managed_entries(settings, gitignore_sources(stack_dir)),
+    )
+    if lockfile.save(target, lock):
+        print(f"  產生：{lockfile.LOCK_PATH}")
+    else:
+        print(f"  已是最新：{lockfile.LOCK_PATH}")
+    if source["commit"] is None:
+        print(
+            "  注意：取不到 claude-starter 的來源 commit（不是從 git 安裝或 clone 執行），"
+            "之後 update 將沒有合併基準",
+            file=sys.stderr,
+        )
+    elif source["dirty"]:
+        print(
+            "  注意：claude-starter 的模板有未 commit 的修改，之後 update 不會用這個 commit 當合併基準",
+            file=sys.stderr,
+        )
+    unknown = sorted(r for r, e in lock["files"].items() if e.get("origin") == lockfile.UNKNOWN)
+    if unknown:
+        print(
+            f"  注意：舊專案沒有 lock，{len(unknown)} 個檔案與目前模板不同，"
+            "無法判斷是否被修改（記為 unknown，update 時再反推）"
+        )
+
+    global_guard = globally_deployed(GUARD)
+    if not global_guard:
+        print(
+            f"警告：這台電腦沒有部署全域的危險指令 guard（{GUARD}），專案只有 permission deny 補底。"
+            "執行 claude-starter user install（每台電腦一次）",
+            file=sys.stderr,
+        )
+
     print("\n完成。接下來：")
     print(
         "  1. 編輯 CLAUDE.md、REVIEW.md、docs/guides/ai-coding-guidelines.md，替換 <...> 佔位內容"
@@ -664,10 +842,11 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     )
     print("  3. 在專案中啟動 claude，執行 /init 補充並人工審核")
     print("  4. 執行 /hooks 確認 hooks 已載入")
-    print(
-        "  4b. 危險指令 guard（block_dangerous_bash.py）在全域層：在 claude-starter repo 執行 "
-        "scripts/install_user.py install 部署（每台電腦一次）"
-    )
+    if not global_guard:
+        print(
+            f"  4b. 危險指令 guard（{GUARD}）在全域層：執行 claude-starter user install 部署"
+            "（每台電腦一次）"
+        )
     print(
         "  5. GitHub：設定 branch ruleset（required checks：check、summary；Require review from Code Owners），"
         "PR review 需在 repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN"
@@ -677,8 +856,25 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
 
 def main(argv=None) -> int:
     use_utf8_stdio()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["update"]:
+        from . import update  # update 依賴本模組，延後載入避免循環 import
+
+        return update.main(argv[1:])
+    if argv[:1] == ["doctor"]:
+        from . import doctor  # 同上
+
+        return doctor.main(argv[1:])
+    if argv[:1] == ["user"]:
+        from . import user  # 同上
+
+        return user.main(argv[1:])
     parser = argparse.ArgumentParser(
-        prog="claude-starter", description="將 Claude Code 協作開發模板套用到專案"
+        prog="claude-starter",
+        description=(
+            "將 Claude Code 協作開發模板套用到專案；更新既有專案用 `claude-starter update`，"
+            "部署全域設定用 `claude-starter user diff|install`，檢查狀態用 `claude-starter doctor`"
+        ),
     )
     parser.add_argument(
         "--stack", default=DEFAULT_STACK, help=f"技術棧名稱（預設 {DEFAULT_STACK}）"
@@ -696,17 +892,25 @@ def main(argv=None) -> int:
         help="複製 notify.py 並註冊到 .claude/settings.local.json（不支援 Windows）",
     )
     parser.add_argument(
+        "--with-bash-guard",
+        action="store_true",
+        help=f"複製 {GUARD} 並註冊到 .claude/settings.local.json（此專案的 /steward watch 將無法啟動；"
+        "給無法部署全域層的機器）",
+    )
+    parser.add_argument(
         "--with-session-start",
         action="store_true",
-        help="複製 session_start.py 並註冊到 .claude/settings.local.json",
+        help=argparse.SUPPRESS,  # 已改為預設註冊，保留參數讓舊指令不會失敗
     )
     args = parser.parse_args(argv)
     if args.list:
         print_stacks()
         return 0
+    if args.with_session_start:
+        print("注意：session_start.py 已改為預設註冊，不再需要 --with-session-start")
     optional = [
         name
-        for name, flag in (("notify", args.with_notify), ("session-start", args.with_session_start))
+        for name, flag in (("notify", args.with_notify), ("bash-guard", args.with_bash_guard))
         if flag
     ]
     return apply(args.stack, args.target, args.force, optional)

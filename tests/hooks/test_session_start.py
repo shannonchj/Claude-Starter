@@ -1,5 +1,6 @@
 """session_start.py：只輸出少量狀態提示，不寫入任何檔案（含 .git/index）。"""
 
+import json
 import os
 import shutil
 import subprocess
@@ -38,8 +39,33 @@ def repo(tmp_path):
     return root
 
 
-def run(project, payload=PAYLOAD, path=None):
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project))
+GUARD_COMMAND = '"/usr/bin/python3" -X utf8 "{home}/hooks/block_dangerous_bash.py"'
+
+
+def bash_hook_settings(command):
+    return json.dumps(
+        {
+            "hooks": {
+                "PreToolUse": [
+                    {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}
+                ]
+            }
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def claude_home(tmp_path, monkeypatch):
+    """預設部署了全域 guard；不讀真實的 ~/.claude。"""
+    home = tmp_path / "claude-home"
+    write(home / "settings.json", bash_hook_settings(GUARD_COMMAND.format(home=home)))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    return home
+
+
+def run(project, payload=PAYLOAD, path=None, **extra):
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project), **extra)
     if path is not None:
         env["PATH"] = path
     return run_hook(HOOK, payload, env=env)
@@ -49,10 +75,10 @@ def test_reports_state(repo):
     r = run(repo)
     assert r.returncode == 0, r.stderr
     lines = r.stdout.strip().splitlines()
-    assert len(lines) == 3
+    assert len(lines) == 2
     assert "feat/x" in lines[0]
-    assert "2" in lines[1]
-    assert "docs/progress.md" in lines[2]
+    assert "2 個" in lines[0]
+    assert "docs/progress.md" in lines[1]
 
 
 def test_no_file_names(repo):
@@ -65,8 +91,15 @@ def test_no_file_names(repo):
 def test_output_small(repo, tmp_path, case):
     project = {"repo": repo, "plain": tmp_path, "no-progress": tmp_path}[case]
     out = run(project).stdout
-    assert len(out.strip().splitlines()) <= 5
+    assert len(out.strip().splitlines()) <= 3
     assert len(out) <= 500
+
+
+def test_at_most_three_lines_with_warning(repo, claude_home):
+    (claude_home / "settings.json").unlink()
+    lines = run(repo).stdout.strip().splitlines()
+    assert len(lines) == 3
+    assert "block_dangerous_bash.py" in lines[2]
 
 
 def test_no_writes(repo):
@@ -109,10 +142,66 @@ def test_malformed_input(repo, payload):
 
 
 def test_source_does_not_read_progress():
+    """只讀 settings 檔（load_settings）；progress 只檢查是否存在。"""
     source = HOOK.read_text(encoding="utf-8")
     assert "open(" not in source
-    assert "read_text" not in source
     assert "write_" not in source
+    assert source.count("read_text") == 1
+    reader = source.split("def load_settings", 1)[1].split("\ndef ", 1)[0]
+    assert "read_text" in reader
+    assert 'progress.md").is_file()' in source
+
+
+# ---- 全域 guard 缺席提示 ----
+
+
+@pytest.mark.parametrize("content", [None, "{not json", "[]", json.dumps({"hooks": {}})])
+def test_warns_without_global_guard(tmp_path, claude_home, content):
+    path = claude_home / "settings.json"
+    path.unlink()
+    if content is not None:
+        write(path, content)
+    r = run(tmp_path)
+    assert r.returncode == 0
+    assert "block_dangerous_bash.py" in r.stdout
+    assert "claude-starter user install" in r.stdout
+
+
+def test_no_warning_with_global_guard(tmp_path):
+    assert "block_dangerous_bash.py" not in run(tmp_path).stdout
+
+
+def test_project_dir_command_does_not_count(tmp_path, claude_home):
+    write(
+        claude_home / "settings.json",
+        bash_hook_settings('python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/block_dangerous_bash.py'),
+    )
+    assert "block_dangerous_bash.py" in run(tmp_path).stdout
+
+
+def test_no_warning_with_local_guard(tmp_path, claude_home):
+    (claude_home / "settings.json").unlink()
+    write(
+        tmp_path / ".claude" / "settings.local.json",
+        bash_hook_settings(
+            'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh guard block_dangerous_bash.py'
+        ),
+    )
+    assert "block_dangerous_bash.py" not in run(tmp_path).stdout
+
+
+def test_no_warning_in_cloud(tmp_path, claude_home):
+    (claude_home / "settings.json").unlink()
+    r = run(tmp_path, CLAUDE_CODE_REMOTE="true")
+    assert r.returncode == 0
+    assert r.stdout == ""
+
+
+def test_warning_does_not_write(tmp_path, claude_home):
+    (claude_home / "settings.json").unlink()
+    run(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["claude-home"]
+    assert not claude_home.exists() or not any(claude_home.iterdir())
 
 
 def test_non_utf8_stdio(repo):

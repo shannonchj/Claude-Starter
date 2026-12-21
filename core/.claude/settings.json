@@ -85,7 +85,20 @@
       "Bash(git stash clear*)",
       "Bash(git clean *)",
       "Bash(gh pr merge *)",
-      "Bash(gh api *merge*)"
+      "Bash(gh api *merge*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * main)",
+      "Bash(git push * master)",
+      "Bash(git push * HEAD:main*)",
+      "Bash(git push * HEAD:master*)",
+      "Bash(rm -rf /)",
+      "Bash(rm -rf / *)",
+      "Bash(rm -rf ~)",
+      "Bash(rm -rf ~/)",
+      "Bash(chmod 777 *)"
     ]
   },
   "skillOverrides": {
@@ -100,6 +113,18 @@
           {
             "type": "command",
             "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh guard protect_files.py"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run_hook.sh soft session_start.py",
+            "timeout": 10
           }
         ]
       }

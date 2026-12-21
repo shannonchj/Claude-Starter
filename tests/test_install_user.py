@@ -1,14 +1,16 @@
-"""scripts/install_user.py：合併全域 settings、備份、workspace 部署、漂移檢查。全部在 tmp 目錄執行。"""
+"""claude-starter user（claude_starter/user.py）：合併全域 settings、備份、workspace 部署、漂移檢查。
+全部在 tmp 目錄執行。"""
 
 import importlib.util
 import json
+import shutil
+import subprocess
+import sys
 
 import pytest
-from conftest import REPO, write
+from conftest import REPO, cli, write
 
-spec = importlib.util.spec_from_file_location("install_user", REPO / "scripts" / "install_user.py")
-iu = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(iu)
+from claude_starter import user as iu
 
 PY = "C:/Python313/python.exe"
 EXISTING = {
@@ -117,6 +119,7 @@ def test_diff_does_not_write(home, capsys):
 
 
 def test_without_yes_declined_writes_nothing(home, monkeypatch):
+    monkeypatch.setattr(iu, "interactive", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: "n")
     assert iu.main(["install", "--claude-home", str(home), "--python", PY]) == 0
     assert json.loads((home / "settings.json").read_text(encoding="utf-8")) == EXISTING
@@ -188,10 +191,143 @@ def test_relative_workspace_backup_keeps_full_path(home, tmp_path, fake_workspac
     assert saved.read_text(encoding="utf-8") == "舊內容\n"
 
 
-def test_missing_workspace_source(home, tmp_path, monkeypatch):
+def test_missing_workspace_source(home, tmp_path, monkeypatch, capsys):
+    """沒有 --workspace-from、也沒有 repo 的 user/workspace/：印出提示，不部署 workspace，其他照常。"""
     monkeypatch.setattr(iu, "WORKSPACE_SRC", tmp_path / "none")
     (tmp_path / "ws").mkdir()
-    assert run(home, "--workspace", str(tmp_path / "ws")) == 1
+    assert run(home, "--workspace", str(tmp_path / "ws")) == 0
+    assert "未指定 workspace 來源，沒有部署任何檔案" in capsys.readouterr().out
+    assert list((tmp_path / "ws").iterdir()) == []
+    assert (home / "hooks" / "guard_secrets.py").is_file()
+    assert "workspace" not in json.loads((home / iu.STATE_FILE).read_text(encoding="utf-8"))
+
+
+def test_default_source_announced(home, tmp_path, fake_workspace_src, capsys):
+    (tmp_path / "ws").mkdir()
+    assert run(home, "--workspace", str(tmp_path / "ws")) == 0
+    assert f"使用 {fake_workspace_src} 作為 workspace 來源" in capsys.readouterr().out
+
+
+def test_installed_package_ignores_repo_workspace(
+    home, tmp_path, fake_workspace_src, monkeypatch, capsys
+):
+    """安裝版（模板在套件內）不使用 user/workspace/，即使存在也一樣；不看目前所在的資料夾。"""
+    monkeypatch.setattr(cli, "PACKAGED", True)
+    monkeypatch.chdir(fake_workspace_src.parent)
+    (tmp_path / "ws").mkdir()
+    assert run(home, "--workspace", str(tmp_path / "ws")) == 0
+    assert "未指定 workspace 來源" in capsys.readouterr().out
+    assert list((tmp_path / "ws").iterdir()) == []
+
+
+def _source(root):
+    write(root / "A" / "CLAUDE.md", "# A\n")
+    write(root / "A" / ".claude" / "settings.json", "{}\n")
+    write(root / "A" / "notes.md", "內容檔不部署\n")
+    write(root / "B" / "sub" / ".gitkeep", "")
+    return root
+
+
+def test_workspace_from_local_path(home, tmp_path, monkeypatch):
+    monkeypatch.setattr(iu, "WORKSPACE_SRC", tmp_path / "none")
+    src = _source(tmp_path / "private")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    assert run(home, "--workspace", str(ws), "--workspace-from", str(src)) == 0
+    assert (ws / "A" / "CLAUDE.md").read_text(encoding="utf-8") == "# A\n"
+    assert (ws / "A" / ".claude" / "settings.json").is_file()
+    assert not (ws / "A" / "notes.md").exists()
+    assert (ws / "B" / "sub").is_dir()
+    state = json.loads((home / iu.STATE_FILE).read_text(encoding="utf-8"))
+    assert state["workspace_source"] == iu.posix(src.resolve())
+    assert iu.drift(home) == []
+    write(ws / "A" / "CLAUDE.md", "改過\n")
+    assert iu.drift(home) == [iu.posix(ws / "A" / "CLAUDE.md")]
+
+
+def test_workspace_from_git_url(home, tmp_path, monkeypatch):
+    if shutil.which("git") is None:
+        pytest.skip("需要 git")
+    monkeypatch.setattr(iu, "WORKSPACE_SRC", tmp_path / "none")
+    src = _source(tmp_path / "private-repo")
+    env = {"GIT_CONFIG_GLOBAL": str(write(tmp_path / "gitconfig", "")), "GIT_CONFIG_NOSYSTEM": "1"}
+    for key in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        env[key] = "t"
+    for key in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        env[key] = "t@example.com"
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(["git", *args], cwd=src, check=True, capture_output=True)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    url = src.resolve().as_uri()
+    assert run(home, "--workspace", str(ws), "--workspace-from", url) == 0
+    assert (ws / "A" / "CLAUDE.md").is_file()
+    state = json.loads((home / iu.STATE_FILE).read_text(encoding="utf-8"))
+    assert state["workspace_source"] == url
+    assert iu.drift(home) == []  # git URL 來源不在漂移檢查中 clone
+
+
+@pytest.mark.parametrize(
+    "args", [["--workspace-from", "x"], ["--workspace", "WS", "--workspace-from", "no/such/dir"]]
+)
+def test_workspace_from_errors(home, tmp_path, args):
+    (tmp_path / "ws").mkdir()
+    args = [str(tmp_path / "ws") if a == "WS" else a for a in args]
+    assert run(home, *args) == 1
+
+
+def test_non_interactive_without_yes_skips_changed_files(home, monkeypatch, capsys):
+    """非互動又沒加 --yes：不等待輸入、不修改既有檔案，只建立缺少的檔案，並列出跳過的檔案。"""
+    monkeypatch.setattr(iu, "interactive", lambda: False)
+
+    def no_input(_):
+        raise AssertionError("不應該等待輸入")
+
+    monkeypatch.setattr("builtins.input", no_input)
+    before = (home / "settings.json").read_text(encoding="utf-8")
+    assert iu.main(["install", "--claude-home", str(home), "--python", PY]) == 0
+    out = capsys.readouterr().out
+    assert (home / "CLAUDE.md").read_text(encoding="utf-8") == "舊的全域設定\n"
+    assert (home / "settings.json").read_text(encoding="utf-8") == before
+    assert (home / "hooks" / "guard_secrets.py").is_file()  # 缺少的檔案照常建立
+    assert "跳過 2 個內容不同的既有檔案" in out
+    assert str(home / "CLAUDE.md") in out and str(home / "settings.json") in out
+    assert not list(home.glob("backup-*"))
+
+
+def test_cli_user_subcommand(home, capsys):
+    assert cli.main(["user", "diff", "--claude-home", str(home), "--python", PY]) == 1
+    assert "共" in capsys.readouterr().out
+
+
+def test_install_user_script_forwards(home, tmp_path):
+    """clone 後的舊用法：scripts/install_user.py 轉呼叫 claude_starter.user，verify.py 用的 drift() 仍可載入。"""
+    script = REPO / "scripts" / "install_user.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            str(script),
+            "diff",
+            "--claude-home",
+            str(home),
+            "--python",
+            PY,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "共" in result.stdout
+    spec = importlib.util.spec_from_file_location("install_user_fwd", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.drift(tmp_path / "never-deployed") is None
 
 
 def test_missing_workspace(home, tmp_path, fake_workspace_src):

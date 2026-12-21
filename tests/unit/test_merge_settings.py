@@ -198,6 +198,7 @@ def test_hook_scripts_real_template():
         "protect_files.py",
         "ruff_format.py",
         "stop_check.py",
+        "session_start.py",
     }
 
 
