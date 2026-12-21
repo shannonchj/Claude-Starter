@@ -13,6 +13,19 @@ AI 協作的安全控制分成多層，每層各有職責與限制。**任何一
 | Sandbox | OS 層級的檔案系統與網路隔離（僅 shell 命令，含其子程序） | 業務正確性與測試；檔案工具、MCP、hooks 不在 sandbox 內；原生 Windows 無 sandbox | 預設開啟（macOS / Linux，由 `install_user.py` 部署到使用者層），見 `sandbox-policy.md` |
 | CI | 對每個 PR 執行 `scripts/check.sh`（`check`，最前面是機密內容掃描；push 後才跑，只能偵測不能預防）；CODEOWNERS 要求強制層變更經人審核；是本機、雲端、Project thread 共同的最後防線 | 防止 agent 在本機的外部操作；需在 GitHub 設定 branch ruleset 才會擋合併 | `.github/workflows/ci.yml`、`.github/CODEOWNERS` |
 
+## 危險指令防護的分佈
+
+完整解析 Bash 指令的 `block_dangerous_bash.py` 只放在全域層：專案層（進 git 的 `.claude/settings.json`，以及 `settings.local.json`）只要註冊 Bash 的 PreToolUse hook，內建 `/steward` 的 watch 就會拒絕啟動，`/ship-pr` → `/steward` 交付流程會中斷。所以進 git 的專案 settings **不得**註冊 Bash PreToolUse hook（`tests/test_template_structure.py` 檢查模板與產生後的 settings），改用不是 Bash hook 的機制補底：
+
+| 防護 | 本機（有全域層） | 本機（無全域層） | 雲端 session | Project thread |
+|---|---|---|---|---|
+| 全域 `block_dangerous_bash.py`（完整解析） | 有 | 無 | 無 | 無 |
+| 專案 permission deny（force push、push 到 main / master、`--hard`、`git clean`、合併 PR、`rm -rf /`、`chmod 777`） | 有 | 有 | 有 | 無 |
+| SessionStart 缺席提示（`session_start.py`） | 不需要 | 有 | 不提示 | 無 |
+| CI、branch ruleset | 有 | 有 | 有 | 有 |
+
+permission deny 只比對指令文字，擋不住變體（`sh -c '...'`、參數順序）；「在 main 上 commit」與 `--no-verify` 需要解析 git 狀態或參數組合，只由全域 guard 與 branch ruleset 把關。沒有全域層又不用 `/steward` 的機器可加 `--with-bash-guard`，把 guard 註冊在 `settings.local.json`（見 hooks README「可選 hooks」）。
+
 ## 預設政策
 
 - Agent 在 repository 內完成工作；寫入 repository 以外的路徑需要使用者額外授權

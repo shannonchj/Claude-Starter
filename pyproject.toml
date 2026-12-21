@@ -26,6 +26,8 @@ packages = ["src/claude_starter"]
 [tool.hatch.build.targets.wheel.force-include]
 "core" = "claude_starter/templates/core"
 "stacks" = "claude_starter/templates/stacks"
+# --with-bash-guard 複製到專案的危險指令 guard（正本在 user/hooks/，全域層部署同一份）
+"user/hooks/block_dangerous_bash.py" = "claude_starter/templates/user/hooks/block_dangerous_bash.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

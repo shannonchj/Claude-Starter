@@ -30,12 +30,32 @@ MARKER = "<!-- @@STACK@@ -->"
 # 與 core/.github/scripts/review_plan.py 的 SCOPE_BLOCK 相同
 SCOPE_BLOCK = re.compile(r"^```review-scope[ \t]*\r?\n(.*?)^```", re.MULTILINE | re.DOTALL)
 DEFAULT_STACK = "python-fastapi"
-# 選用 hook：預設不複製；指定時複製腳本並註冊到 .claude/settings.local.json（不進 git）
+GUARD = "block_dangerous_bash.py"
+# 選用 hook：預設不複製；指定時複製腳本並註冊到 .claude/settings.local.json（不進 git）。
+# 名稱 → (腳本, 來源資料夾相對於模板根目錄)。註冊內容見 optional_local_settings()
 OPTIONAL_HOOKS = {
-    "notify": ("notify.py", "Notification"),
-    "session-start": ("session_start.py", "SessionStart"),
+    "notify": ("notify.py", "core/.claude/hooks"),
+    # 專案層的 Bash guard 會讓內建 /steward 的 watch 拒絕啟動，所以只放 settings.local.json，給不用
+    # /steward 又無法部署全域層的機器（正本在 user/hooks/，打包進 wheel 的 templates/user/hooks/）
+    "bash-guard": (GUARD, "user/hooks"),
 }
 LOCAL_EXAMPLE = ".claude/settings.local.json.example"
+BASH_GUARD_LOCAL = {
+    "hooks": {
+        "PreToolUse": [
+            {
+                "matcher": "Bash",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'sh "$CLAUDE_PROJECT_DIR"/.claude/hooks/run_hook.sh guard '
+                        + GUARD,
+                    }
+                ],
+            }
+        ]
+    }
+}
 # stack 中複製到 .claude/<sub>/ 的子資料夾，與複製到專案根目錄的子資料夾（stack 名稱 → 目標路徑）
 CLAUDE_SUBDIRS = ("hooks", "skills", "agents", "rules")
 ROOT_SUBDIRS = {"scripts": "scripts", "github": ".github", "docs": "docs"}
@@ -489,21 +509,25 @@ def print_stacks():
 
 
 def optional_local_settings(selected) -> dict:
-    """從 settings.local.json.example 取出指定選用 hook 的註冊段落。"""
-    example = json.loads((CORE / LOCAL_EXAMPLE).read_text(encoding="utf-8"))
-    events = {OPTIONAL_HOOKS[name][1] for name in selected}
-    return {"hooks": {e: v for e, v in example.get("hooks", {}).items() if e in events}}
+    """指定選用 hook 的註冊段落：notify 取自 settings.local.json.example，bash-guard 為 BASH_GUARD_LOCAL。"""
+    result = {"hooks": {}}
+    if "notify" in selected:
+        example = json.loads((CORE / LOCAL_EXAMPLE).read_text(encoding="utf-8"))
+        result["hooks"]["Notification"] = example["hooks"]["Notification"]
+    if "bash-guard" in selected:
+        result = merge_settings(result, BASH_GUARD_LOCAL)
+    return result
 
 
 def install_optional_hooks(target: Path, selected, force: bool):
     for name in selected:
-        script = OPTIONAL_HOOKS[name][0]
+        script, source = OPTIONAL_HOOKS[name]
         dst = target / ".claude" / "hooks" / script
         if dst.exists() and not force:
             print(f"  略過（已存在）：.claude/hooks/{script}")
         else:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(CORE / ".claude" / "hooks" / script, dst)
+            shutil.copy2(ROOT / source / script, dst)
             print(f"  複製：.claude/hooks/{script}")
     local_path = target / ".claude" / "settings.local.json"
     current = json.loads(local_path.read_text(encoding="utf-8")) if local_path.exists() else {}
@@ -513,6 +537,11 @@ def install_optional_hooks(target: Path, selected, force: bool):
             json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         print("  更新：.claude/settings.local.json（註冊選用 hooks，不進 git）")
+    if "bash-guard" in selected:
+        print(
+            f"  注意：{GUARD} 註冊在專案層（settings.local.json），此專案的 /steward watch 將無法啟動",
+            file=sys.stderr,
+        )
 
 
 def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
@@ -548,7 +577,11 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         target,
         force,
         skip={"CLAUDE.base.md", "REVIEW.md", ".claude/settings.json", ".gitignore", CODEOWNERS}
-        | {f".claude/hooks/{script}" for script, _ in OPTIONAL_HOOKS.values()},
+        | {
+            f".claude/hooks/{script}"
+            for script, source in OPTIONAL_HOOKS.values()
+            if source == "core/.claude/hooks"
+        },
     )
     for f in copied:
         print(f"  複製：{f}")
@@ -610,7 +643,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             added = sum(1 for h in _hook_items(final_settings) if h not in before)
             print(f"  合併：.claude/settings.json（新增 {rules} 條權限、{added} 個 hook）")
 
-    # 3b. 選用 hooks（--with-notify、--with-session-start）
+    # 3b. 選用 hooks（--with-notify、--with-bash-guard）
     if optional:
         install_optional_hooks(target, optional, force)
 
@@ -655,6 +688,14 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
         print(f"警告：以下 hook 已複製但未註冊：{', '.join(missing)}", file=sys.stderr)
         return 1
 
+    global_guard = globally_deployed(GUARD)
+    if not global_guard:
+        print(
+            f"警告：這台電腦沒有部署全域的危險指令 guard（{GUARD}），專案只有 permission deny 補底。"
+            "在 claude-starter repo 執行 scripts/install_user.py install（每台電腦一次）",
+            file=sys.stderr,
+        )
+
     print("\n完成。接下來：")
     print(
         "  1. 編輯 CLAUDE.md、REVIEW.md、docs/guides/ai-coding-guidelines.md，替換 <...> 佔位內容"
@@ -664,10 +705,11 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
     )
     print("  3. 在專案中啟動 claude，執行 /init 補充並人工審核")
     print("  4. 執行 /hooks 確認 hooks 已載入")
-    print(
-        "  4b. 危險指令 guard（block_dangerous_bash.py）在全域層：在 claude-starter repo 執行 "
-        "scripts/install_user.py install 部署（每台電腦一次）"
-    )
+    if not global_guard:
+        print(
+            f"  4b. 危險指令 guard（{GUARD}）在全域層：在 claude-starter repo 執行 "
+            "scripts/install_user.py install 部署（每台電腦一次）"
+        )
     print(
         "  5. GitHub：設定 branch ruleset（required checks：check、summary；Require review from Code Owners），"
         "PR review 需在 repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN"
@@ -696,17 +738,25 @@ def main(argv=None) -> int:
         help="複製 notify.py 並註冊到 .claude/settings.local.json（不支援 Windows）",
     )
     parser.add_argument(
+        "--with-bash-guard",
+        action="store_true",
+        help=f"複製 {GUARD} 並註冊到 .claude/settings.local.json（此專案的 /steward watch 將無法啟動；"
+        "給無法部署全域層的機器）",
+    )
+    parser.add_argument(
         "--with-session-start",
         action="store_true",
-        help="複製 session_start.py 並註冊到 .claude/settings.local.json",
+        help=argparse.SUPPRESS,  # 已改為預設註冊，保留參數讓舊指令不會失敗
     )
     args = parser.parse_args(argv)
     if args.list:
         print_stacks()
         return 0
+    if args.with_session_start:
+        print("注意：session_start.py 已改為預設註冊，不再需要 --with-session-start")
     optional = [
         name
-        for name, flag in (("notify", args.with_notify), ("session-start", args.with_session_start))
+        for name, flag in (("notify", args.with_notify), ("bash-guard", args.with_bash_guard))
         if flag
     ]
     return apply(args.stack, args.target, args.force, optional)

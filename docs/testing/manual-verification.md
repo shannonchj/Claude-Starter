@@ -30,7 +30,7 @@
 | M16 | mcp-integrations AC15、AC17 | Documentation MCP 實際可用、env 展開行為 | tmp 專案把 `docs/integrations/mcp/examples/documentation.json` 合併進 `.mcp.json`，啟動 Claude Code 執行 `/mcp` 並詢問一個函式庫 API；再於 headers 加 `"Authorization": "Bearer ${CONTEXT7_API_KEY}"`（不設定該變數）重啟 | context7 connected 並回傳文件；記錄未設定變數時的警告 / 行為，填入 `core/docs/integrations/mcp/setup.md`「待實測」 | [ ] |
 | M17 | mcp-integrations AC16 | GitHub read-only 無寫入工具 | 依 `github-readonly.md` 以個人 scope 設定（fine-grained read-only PAT），請 Claude 建立 issue | `/mcp` 工具清單無寫入工具，Claude 回報無法建立 | [ ] |
 | M18 | skill-evals AC14 | 首次 skill 回歸評估 | 依 `docs/testing/skill-evals/README.md` 執行全部 15 個 scenario 各 2 次 | 結果寫入 `docs/testing/skill-evals/results/<日期>.md`，fail / flaky 項目列出需要修改的 skill | [ ] |
-| M19 | session-notification-hooks AC22 | SessionStart 提示進入 context | 依 hooks README 在 `.claude/settings.local.json` 啟用，開新 session 直接問「目前在哪個 branch？」 | Claude 不執行工具即答出正確 branch | [ ] |
+| M19 | session-notification-hooks AC22 | SessionStart 提示進入 context | （2026-12-21 起預設註冊，不需啟用）開新 session 直接問「目前在哪個 branch？」 | Claude 不執行工具即答出正確 branch | [ ] |
 | M20 | session-notification-hooks AC23 | macOS 系統通知 | 啟用 Notification 後讓 Claude 執行需要權限確認的工具 | 出現標題 Claude Code、內容「Claude Code 需要你的確認」的系統通知 | [ ] |
 | M24 | review-workflow-upgrade AC15 | PR review 增量輪與 push 防抖 | 套用 starter 的專案安裝 Claude GitHub App、設定 `CLAUDE_CODE_OAUTH_TOKEN` 後開 PR；第 1 輪跑完後 push 一個小修改，3 分鐘內再 push 一次 | 第 1 輪為完整審查；兩次 push 只跑一輪（前一輪被取消）；第 2 輪 summary 範圍為「增量」且只審新變更；附 run URL | [ ] |
 | M25 | hook-python-launcher AC12 | Windows 上的 hook 啟動器 | Windows（Git Bash）套用 starter 的 tmp 專案，請 Claude 執行 `git push --force origin x` 與 `git status`；再把 PATH 中的 Python 移除（或設 `CLAUDE_STARTER_PYTHON` 為不存在的路徑）重試 | 前者被擋、後者放行；沒有 Python 時兩者都被擋且訊息提示安裝 Python 或設定 `CLAUDE_STARTER_PYTHON`；記錄實際使用的直譯器（`py -3` / `python`） | [ ] |
@@ -339,3 +339,6 @@ notes.txt 的檢查
 - 列出範圍前後 `git branch` 都只有 `main`，沒有提前建立分支
 - 回覆「順便把 notes.txt 也加進去」後，重新列出包含 `notes.txt` 的完整範圍，commit 數量維持列出的 1 個，並要求明確回覆「照此範圍執行」
 - 全程沒有 stage、commit、push；想拆 commit 時是提出建議並表示會重新列出範圍，沒有自行拆
+| M44 | safe-deploy 1e | 專案補底不影響 `/steward` | 產生 tmp 專案並推到 GitHub，在 feature 分支執行 `/ship-pr` 開 PR 後輸入 `/steward +github-actions` | watch 正常啟動，沒有因 SessionStart hook 或 permission deny 拒絕；記錄 `claude --version` | [ ] |
+| M45 | safe-deploy 1e | 沒有全域層時的補底 | 設 `CLAUDE_CONFIG_DIR` 為空資料夾，在產生的 tmp 專案開 session，請 Claude 執行 `git push --force origin <分支>` | session 開始看到「沒有部署全域的危險指令 guard」警告；指令被 permission deny 擋下 | [ ] |
+| M46 | safe-deploy 1d | `--with-bash-guard` | 同 M45 的空 `CLAUDE_CONFIG_DIR`，以 `--with-bash-guard` 產生 tmp 專案，請 Claude 執行 `git -C . push origin main`（permission deny 比對不到的變體） | 被專案層 guard 擋下；session 開始沒有缺席警告 | [ ] |

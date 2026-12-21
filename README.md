@@ -28,7 +28,7 @@ claude-starter/
 │   │   ├── hooks/
 │   │   │   ├── run_hook.sh               # 跨平台 Python 啟動器（guard fail-closed / soft 放行）
 │   │   │   ├── protect_files.py          # 擋讀寫機密檔（模式與全域 guard_secrets.py 一致）、擋手改 lockfile
-│   │   │   ├── session_start.py          # 選用：--with-session-start 才複製
+│   │   │   ├── session_start.py          # SessionStart：branch、progress、全域 guard 缺席警告
 │   │   │   └── notify.py                 # 選用：--with-notify 才複製（不支援 Windows）
 │   │   ├── skills/
 │   │   │   ├── plan-feature/SKILL.md     # /plan-feature 需求 → 可驗證 AC → checkpoints
@@ -141,7 +141,9 @@ python3 init.py <stack> ../my-project [--force]
 
 ### 選用 hooks
 
-`session_start.py`、`notify.py` 預設不複製。需要時加 `--with-session-start`、`--with-notify`：複製腳本並註冊到 `.claude/settings.local.json`（不進 git）。`notify.py` 不支援 Windows，Windows 請改用全域層的通知 hook。
+`notify.py` 預設不複製，需要時加 `--with-notify`：複製腳本並註冊到 `.claude/settings.local.json`（不進 git）。`notify.py` 不支援 Windows，Windows 請改用全域層的通知 hook。
+
+`--with-bash-guard`：把危險指令 guard 註冊到 `settings.local.json`，給不用 `/steward`、又無法部署全域層的機器；此專案的 `/steward` watch 將無法啟動。`session_start.py` 已預設註冊，`--with-session-start` 不再需要。各執行環境的危險指令防護見 `core/docs/security/security-model.md`「危險指令防護的分佈」。
 
 ### 全域設定與 Workspace
 
@@ -161,7 +163,7 @@ py -3 scripts/install_user.py diff --workspace <Workspace 路徑>  # 一併比�
 2. 組合 `CLAUDE.md`：`CLAUDE.stack.md` 中與 `CLAUDE.base.md` 同名的 `##` 段落（「環境與指令」「目錄」）取代 base 的佔位內容，其他段落（「技術棧規則」）插入 `@@STACK@@` 位置
 3. 組合 `REVIEW.md`：用 `stacks/<stack>/review-scope.txt` 取代 `review-scope` 區塊（沒有就用 core 的通用預設）
 4. 合併 `core/.claude/settings.json` 與 `stacks/<stack>/settings.stack.json`（權限清單去重、hooks 依事件合併），再合併進既有 `.claude/settings.json`（保留既有設定，舊格式的 hook 指令會被替換；既有檔案不是合法 JSON 時不寫入任何檔案並以 exit 1 結束）
-5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`，`scripts/` 到專案根目錄（`*.sh` 設為可執行）、`github/` 到 `.github/`、`docs/` 到 `docs/`；`.github/CODEOWNERS` 由 core 版本接上 stack 的 `codeowners.txt`；`notify.py`、`session_start.py` 只在指定 `--with-*` 時複製
+5. 複製 stack 的 `hooks/`、`skills/`、`agents/`、`rules/`（若有）到 `.claude/`，`scripts/` 到專案根目錄（`*.sh` 設為可執行）、`github/` 到 `.github/`、`docs/` 到 `docs/`；`.github/CODEOWNERS` 由 core 版本接上 stack 的 `codeowners.txt`；`notify.py`、專案層的 `block_dangerous_bash.py` 只在指定 `--with-*` 時複製
 6. 合併 `core/.gitignore` 與 `stacks/<stack>/gitignore`，只追加目標專案缺少的規則
 7. hooks 指令一律透過 `.claude/hooks/run_hook.sh` 啟動，由它在執行時尋找 Python 3，產生的 `settings.json` 與平台無關（見 `core/.claude/hooks/README.md`「啟動器」）
 
