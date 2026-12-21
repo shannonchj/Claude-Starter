@@ -1,6 +1,7 @@
 """claude-starter update：比對 lock、磁碟上的檔案與新版模板，先印出計畫；加 --apply 才在新分支寫入。
 
-使用者改過的檔案永遠不被覆蓋：模板也有變時把新版另存成 `<檔名>.starter-new`（三方合併見後續版本）。
+使用者改過的檔案永遠不被覆蓋：模板也有變時做三方合併（基準見 base.py）；有衝突或取不到基準時
+保留原檔，把新版另存成 `<檔名>.starter-new`，不把衝突標記寫進原檔。
 用法：
     claude-starter update [--target <dir>] [--json]
     claude-starter update --apply [--no-commit] [--no-check]
@@ -17,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import cli, lockfile
+from . import base, cli, lockfile
 
 STARTER_NEW = ".starter-new"
 CHECK_TIMEOUT = 600
@@ -27,14 +28,15 @@ CATEGORIES = [
     ("update", "未修改、模板有變：直接更新"),
     ("adopt", "內容已與新版相同：只更新 lock"),
     ("remove", "廢棄且未修改：刪除"),
-    ("merge", f"使用者改過、模板也有變：不動，新版另存 {STARTER_NEW}（三方合併尚未支援）"),
+    ("merged", "使用者改過、模板也有變：三方合併成功，寫入原檔"),
+    ("merge", f"使用者改過、模板也有變，合併有衝突或沒有基準：不動，新版另存 {STARTER_NEW}"),
     ("conflict", f"路徑衝突，新版新增的檔案已存在：不動，新版另存 {STARTER_NEW}"),
     ("custom", "使用者自訂、模板沒變：不動"),
     ("obsolete_modified", "新版已移除、但檔案被改過：不動"),
     ("deleted", "使用者已刪除：不補回"),
     ("unknown", "沒有 lock 或舊專案，無法判斷是否被修改：不動"),
 ]
-WRITES = ("add", "update", "adopt", "remove", "merge", "conflict")
+WRITES = ("add", "update", "adopt", "remove", "merged", "merge", "conflict")
 
 
 class UpdateError(Exception):
@@ -90,6 +92,149 @@ def classify_files(target: Path, lock, new_files: dict) -> dict:
         else:
             actions["conflict"].append(rel)
     return actions
+
+
+def _read_text(path: Path) -> str:
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def merge3(current: str, base_text: str, new: str):
+    """git merge-file：回傳合併結果；有衝突或失敗回傳 None（不把衝突標記寫進原檔）。"""
+    with tempfile.TemporaryDirectory(prefix="claude-starter-merge-") as tmp:
+        paths = []
+        for name, text in (("current", current), ("base", base_text), ("new", new)):
+            path = Path(tmp) / name
+            path.write_bytes(text.encode("utf-8"))
+            paths.append(str(path))
+        try:
+            result = subprocess.run(
+                ["git", "merge-file", "-p", *paths], capture_output=True, check=False
+            )
+        except OSError:
+            return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8").replace("\r\n", "\n")
+
+
+def merge_sections(current: str, new: str, locked: dict, base_text=None):
+    """CLAUDE.md 依 `##` 段落合併；回傳 (結果, 衝突段落, 是否需要基準)。
+
+    - 使用者沒動過的段落（hash = lock）換成新版；模板沒變的段落保留使用者版本
+    - 兩邊都改過：有基準時做段落內三方合併，合不了或沒有基準列為衝突
+    - 模板新增的段落插在新版中前一個段落之後；使用者刪掉的段落不補回；
+      模板移除、使用者沒動過的段落刪除；使用者自己加的段落保留
+    """
+    h = lockfile.hash_text
+    base_map = {k: b for k, _, b in cli.claude_md_section_list(base_text)} if base_text else {}
+    new_list = cli.claude_md_section_list(new)
+    new_map = {k: (heading, body) for k, heading, body in new_list}
+    out, conflicts, needs_base = [], [], False
+    for key, heading, body in cli.claude_md_section_list(current):
+        lock_hash = locked.get(key)
+        if key not in new_map:
+            if lock_hash is None or h(body) != lock_hash:
+                out.append((key, heading, body))
+            continue
+        new_heading, new_body = new_map[key]
+        if h(body) == h(new_body) or (lock_hash is not None and h(new_body) == lock_hash):
+            out.append((key, heading, body))
+        elif lock_hash is not None and h(body) == lock_hash:
+            out.append((key, new_heading, new_body))
+        elif lock_hash is not None and key in base_map and h(base_map[key]) == lock_hash:
+            merged = merge3(body + "\n", base_map[key] + "\n", new_body + "\n")
+            if merged is None:
+                conflicts.append(key)
+                out.append((key, heading, body))
+            else:
+                out.append((key, heading, merged.strip("\n")))
+        else:
+            needs_base = needs_base or lock_hash is not None
+            conflicts.append(key)
+            out.append((key, heading, body))
+    present = {key for key, _, _ in out}
+    for index, (key, heading, body) in enumerate(new_list):
+        if key in present or key in locked:
+            continue
+        previous = [k for k, _, _ in new_list[:index] if k in present]
+        keys = [k for k, _, _ in out]
+        at = keys.index(previous[-1]) + 1 if previous else 0
+        out.insert(at, (key, heading, body))
+        present.add(key)
+    return cli.join_claude_md_sections(out), conflicts, needs_base
+
+
+def _base_refs(lock: dict, entry: dict):
+    source = lock.get("source") or {}
+    commit = entry.get("base")
+    if commit is None and not source.get("dirty"):
+        commit = source.get("commit")
+    return (commit, f"v{lock['version']}" if lock.get("version") else None)
+
+
+def resolve_merges(target: Path, lock: dict, stack: str, options, new_root: Path, candidates):
+    """對「需合併」的檔案做三方合併；回傳 (合併成功 {rel: 內容}, 未合併 {rel: 原因}, 基準說明)。
+
+    只有需要時才取得基準（快取 clone + worktree）；同一個 commit 只產生一次。
+    """
+    merged, notes, bases, used = {}, {}, {}, []
+    url = (lock.get("source") or {}).get("url") or base.DEFAULT_URL
+    optional = []
+    for option in options:
+        name = option[len("with-") :]
+        if name in cli.OPTIONAL_HOOKS:
+            script, source_dir = cli.OPTIONAL_HOOKS[name]
+            optional.append((f".claude/hooks/{script}", f"{source_dir}/{script}"))
+
+    with contextlib.ExitStack() as stack_ctx:
+
+        def base_root(entry):
+            refs = _base_refs(lock, entry)
+            if refs not in bases:
+                try:
+                    repo, commit, ref = base.resolve(url, refs)
+                    root = stack_ctx.enter_context(base.rendered(repo, commit, stack, optional))
+                    bases[refs] = (root, None)
+                    used.append(f"{ref}（{commit[:12]}）")
+                except base.BaseUnavailable as exc:
+                    bases[refs] = (None, str(exc))
+            return bases[refs]
+
+        for rel in candidates:
+            entry = lock["files"][rel]
+            current = _read_text(target / rel)
+            new = _read_text(new_root / rel)
+            if entry.get("merge") == "sections":
+                result, conflicts, needs_base = merge_sections(
+                    current, new, entry.get("sections") or {}
+                )
+                if conflicts and needs_base:
+                    root, reason = base_root(entry)
+                    base_file = root / rel if root else None
+                    if base_file is not None and base_file.is_file():
+                        result, conflicts, _ = merge_sections(
+                            current, new, entry.get("sections") or {}, _read_text(base_file)
+                        )
+                if conflicts:
+                    notes[rel] = "段落衝突：" + "、".join(k or "（開頭）" for k in conflicts)
+                else:
+                    merged[rel] = result
+                continue
+            root, reason = base_root(entry)
+            if root is None:
+                notes[rel] = f"沒有基準：{reason}"
+                continue
+            base_file = root / rel
+            if not base_file.is_file() or lockfile.hash_file(base_file) != entry.get("sha256"):
+                notes[rel] = "基準內容與 lock 不符"
+                continue
+            result = merge3(current, _read_text(base_file), new)
+            if result is None:
+                notes[rel] = "有衝突"
+            else:
+                merged[rel] = result
+        description = "、".join(used) if used else None
+        return merged, notes, description
 
 
 def _rules(settings: dict):
@@ -148,7 +293,7 @@ def build_lock(lock, new_lock: dict, actions: dict) -> dict:
     「需合併」的檔案保留舊 hash，並以 `base` 記下該 hash 對應的來源 commit（之後三方合併的基準）。
     """
     files = dict((lock or {}).get("files", {}))
-    for rel in actions["add"] + actions["update"] + actions["adopt"]:
+    for rel in actions["add"] + actions["update"] + actions["adopt"] + actions["merged"]:
         files[rel] = new_lock["files"][rel]
     for rel in actions["remove"]:
         files.pop(rel, None)
@@ -188,7 +333,10 @@ def describe(plan: dict) -> str:
         files = plan["actions"][key]
         if files:
             out.append(f"\n{label}（{len(files)}）")
-            out += [f"  - {rel}" for rel in files]
+            notes = plan["merge_notes"] if key == "merge" else {}
+            out += [f"  - {rel}" + (f"：{notes[rel]}" if rel in notes else "") for rel in files]
+    if plan["merge_base"]:
+        out.append(f"\n合併基準：{plan['merge_base']}")
     s = plan["settings"]
     if s["changed"]:
         out.append(
@@ -271,6 +419,12 @@ def apply_plan(target: Path, plan: dict, new_root: Path, new_lock: dict, args) -
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(new_root / rel, dst)
         touched.append(rel)
+    for rel, text in plan["merged_text"].items():
+        path = target / rel
+        crlf = b"\r\n" in path.read_bytes()
+        data = text.replace("\n", "\r\n") if crlf else text
+        path.write_bytes(data.encode("utf-8"))
+        touched.append(rel)
     for rel in actions["merge"] + actions["conflict"]:
         shutil.copy2(new_root / rel, target / (rel + STARTER_NEW))
         touched.append(rel + STARTER_NEW)
@@ -346,6 +500,13 @@ def main(argv=None) -> int:
         lock, stack, options = load_context(target, args.stack)
         with rendered(stack, options) as (new_root, new_lock):
             actions = classify_files(target, lock, new_lock["files"])
+            merged, merge_notes, merge_base = {}, {}, None
+            if actions["merge"]:
+                merged, merge_notes, merge_base = resolve_merges(
+                    target, lock, stack, options, new_root, actions["merge"]
+                )
+                actions["merged"] = sorted(merged)
+                actions["merge"] = sorted(merge_notes)
             settings = plan_settings(target, stack, lock)
             gitignore = plan_gitignore(target, stack)
             lock_changed = lock != build_lock(lock, new_lock, actions)
@@ -360,7 +521,10 @@ def main(argv=None) -> int:
                 "settings": settings,
                 "gitignore": gitignore,
                 "lock_changed": lock_changed,
+                "merge_notes": merge_notes,
+                "merge_base": merge_base,
                 "lock": lock,
+                "merged_text": merged,
             }
             plan["has_changes"] = bool(
                 any(actions[key] for key in WRITES)
@@ -369,7 +533,7 @@ def main(argv=None) -> int:
                 or lock_changed
             )
             if args.json:
-                public = {k: v for k, v in plan.items() if k != "lock"}
+                public = {k: v for k, v in plan.items() if k not in ("lock", "merged_text")}
                 public["settings"] = {k: v for k, v in settings.items() if k != "final"}
                 print(json.dumps(public, ensure_ascii=False, indent=2))
                 return 0

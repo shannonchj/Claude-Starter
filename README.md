@@ -13,6 +13,7 @@ claude-starter/
 ├── src/claude_starter/cli.py     # 指令本體：core + 指定 stack → 目標專案
 ├── src/claude_starter/lockfile.py  # 專案的 .claude/claude-starter.lock.json：模板版本、來源 commit、檔案 hash
 ├── src/claude_starter/update.py    # claude-starter update：依 lock 分類檔案，計畫 → 在新分支套用
+├── src/claude_starter/base.py      # update 的合併基準：快取 clone + worktree 產生舊版模板
 ├── core/                         # 通用，所有專案共用
 │   ├── CLAUDE.base.md            # CLAUDE.md 骨架（stack 同名段落取代佔位，其餘插入 @@STACK@@）
 │   ├── CLAUDE.local.md.example   # 個人專案規則範例（不進 git）
@@ -262,11 +263,13 @@ update 比對三件事：lock 記的 hash、磁碟上的檔案、目前安裝的
 | 未修改、模板有變 | 直接更新 |
 | 已與新版相同 | 只更新 lock |
 | 使用者改過、模板沒變 | 不動 |
-| 使用者改過、模板也有變 | 不動，新版另存 `<檔名>.starter-new`（三方合併尚未支援） |
+| 使用者改過、模板也有變 | 三方合併：乾淨就寫入原檔；有衝突或取不到基準時不動，新版另存 `<檔名>.starter-new`（不把衝突標記寫進原檔） |
 | 新版新增、但專案已有不同內容的同名檔 | 不動，另存 `.starter-new` |
 | 新版已移除：未修改 / 已修改 | 刪除 / 不動 |
 | 使用者已刪除 | 不補回 |
 | `preexisting`、`settings.local.json`、`CLAUDE.local.md` | 永遠不動 |
+
+**合併基準**：依序用檔案記的 `base`、lock 的 `source.commit`（`dirty` 時不用）、tag `v<lock 版本>`。在 `~/.cache/claude-starter/`（`CLAUDE_STARTER_CACHE` 可改）維護來源 repo 的 `--filter=blob:none` 快取 clone，缺少該 commit 才 fetch，之後可離線執行；用 `git worktree` 取出舊版並執行它的 `init.py` 產生舊版模板（會執行該 commit 的程式碼），選用 hook 用 `git show` 取檔。只有需要合併時才取得基準。CLAUDE.md 依 `##` 段落合併：使用者沒動過的段落換成新版、模板沒變的段落保留、模板新增的段落插在對應位置；兩邊都改過的段落才需要基準做段落內合併，合不了就整個檔案另存 `.starter-new` 並列出衝突段落。
 
 `settings.json` 與 `.gitignore` 維持只增不減的合併；舊版加過、新版拿掉的規則只列在計畫中。沒有 lock 的舊專案：已存在且與新版不同的檔案一律不動，只新增缺少的檔案。
 

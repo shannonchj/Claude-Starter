@@ -196,9 +196,11 @@ def _source_info(root: str, packaged: bool):
 def source_info(root: Path, packaged: bool) -> dict:
     """產生器自己的來源 commit：git 安裝讀 direct_url.json；clone 執行用 git rev-parse；都沒有則 commit 為 None。
 
-    環境變數 CLAUDE_STARTER_SOURCE_COMMIT 可覆蓋（測試與 CI 用，讓 lock 內容可重現）。
+    環境變數 CLAUDE_STARTER_SOURCE_COMMIT（與選用的 CLAUDE_STARTER_SOURCE_URL）可覆蓋
+    （測試與 CI 用，讓 lock 內容可重現）。
     """
     override = os.environ.get("CLAUDE_STARTER_SOURCE_COMMIT")
     if override is not None:
-        return {"url": None, "commit": override or None, "dirty": False}
+        url = os.environ.get("CLAUDE_STARTER_SOURCE_URL") or None
+        return {"url": url, "commit": override or None, "dirty": False}
     return dict(_source_info(str(root), packaged))

@@ -341,28 +341,44 @@ def split_sections(text: str):
     return sections
 
 
-def claude_md_sections(text: str) -> dict:
-    """lock 用的段落 hash：{"": 第一個 `##` 之前的內容, "<完整 ## 標題行>": 段落內容}。
+def claude_md_section_list(text: str):
+    """切成 [(key, 標題行, 內容)]，保留順序：key 為 "" 表示第一個 `##` 之前的內容（標題行為 None）。
 
-    只認 code fence 外的 `## `；內容去掉前後空行再 hash（CRLF 視同 LF）。重複的標題加上 ` (2)`、` (3)`。
+    只認 code fence 外的 `## `；內容去掉前後空行（CRLF 視同 LF）。重複的標題 key 加上 ` (2)`、` (3)`。
     """
     lines = text.splitlines()
-    parts, key, body = [], "", []
+    parts, heading, body = [], None, []
     for line, outside in zip(lines, _outside_fence(lines)):
         if _is_heading(line, outside):
-            parts.append((key, body))
-            key, body = line.strip(), []
+            parts.append((heading, body))
+            heading, body = line.strip(), []
         else:
             body.append(line)
-    parts.append((key, body))
-    result = {}
-    for key, body in parts:
-        name, n = key, 1
-        while name in result:
+    parts.append((heading, body))
+    result, seen = [], set()
+    for heading, body in parts:
+        key, name, n = heading or "", heading or "", 1
+        while name in seen:
             n += 1
             name = f"{key} ({n})"
-        result[name] = lockfile.hash_text("\n".join(body).strip("\n"))
+        seen.add(name)
+        result.append((name, heading, "\n".join(body).strip("\n")))
     return result
+
+
+def claude_md_sections(text: str) -> dict:
+    """lock 用的段落 hash：{"": 第一個 `##` 之前的內容, "<完整 ## 標題行>": 段落內容}（見 claude_md_section_list）。"""
+    return {key: lockfile.hash_text(body) for key, _, body in claude_md_section_list(text)}
+
+
+def join_claude_md_sections(sections) -> str:
+    """claude_md_section_list 的反向：段落之間空一行。"""
+    blocks = []
+    for _, heading, body in sections:
+        block = "\n".join(part for part in (heading, body) if part)
+        if block:
+            blocks.append(block)
+    return "\n\n".join(blocks) + "\n"
 
 
 def merge_claude_md(base: str, stack: str) -> str:

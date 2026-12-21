@@ -20,6 +20,9 @@ def isolated(tmp_path, monkeypatch):
     """不讀真實的 ~/.claude 與 git 全域設定；來源 commit 固定，lock 內容可重現。"""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
     monkeypatch.setenv("CLAUDE_STARTER_SOURCE_COMMIT", OLD)
+    # 合併基準：快取放 tmp；來源指向不存在的本機路徑，clone 立即失敗，不連網路
+    monkeypatch.setenv("CLAUDE_STARTER_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("CLAUDE_STARTER_SOURCE_URL", str(tmp_path / "no-such-repo"))
     gitconfig = write(tmp_path / "gitconfig", "")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
