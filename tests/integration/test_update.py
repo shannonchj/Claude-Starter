@@ -486,3 +486,20 @@ def test_migration_settings_removed(project, fake_templates, migration_dir, caps
     assert apply(project, "--prune-settings") == 0
     merged = json.loads(path.read_text(encoding="utf-8"))
     assert "Bash(old:*)" not in merged["permissions"]["allow"]
+
+
+def test_non_utf8_file_not_merged(project, fake_templates, capsys):
+    """使用者以 Big5 存檔：不合併、新版另存 .starter-new，其他檔案照常處理（不讓整個 update 失敗）。"""
+    write(fake_templates / "core" / "docs" / "README.md", "docs v2\n")
+    big5 = "說明\n".encode("big5")
+    (project / "docs" / "README.md").write_bytes(big5)
+    write(fake_templates / "core" / "docs" / "new.md", "new\n")
+    commit_all(project)
+    plan = plan_of(project, capsys)
+    assert plan["actions"]["merge"] == ["docs/README.md"]
+    assert plan["actions"]["add"] == ["docs/new.md"]
+    assert "UTF-8" in json.dumps(plan, ensure_ascii=False)
+    assert apply(project) == 0
+    assert (project / "docs" / "README.md").read_bytes() == big5
+    assert (project / "docs" / "README.md.starter-new").read_text(encoding="utf-8") == "docs v2\n"
+    assert (project / "docs" / "new.md").is_file()

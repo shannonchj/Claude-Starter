@@ -194,8 +194,10 @@ def test_starter_new(project):
     assert doctor.check_starter_new(project)[0] == OK
     write(project / "docs" / "README.md.starter-new", "新版\n")
     write(project / ".git" / "x.starter-new", "")
+    write(project / "node_modules" / "pkg" / "y.starter-new", "")
     status, message = doctor.check_starter_new(project)
     assert status == WARN and "docs/README.md.starter-new" in message and ".git" not in message
+    assert "node_modules" not in message and "1 個" in message
 
 
 # ---- main ----

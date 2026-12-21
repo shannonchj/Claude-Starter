@@ -315,7 +315,7 @@ update 依版本順序套用 lock 版本（不含）到目標版本之間的所�
 | --- | --- |
 | 模板版本 | lock 版本落後已安裝的工具版本（WARN，印出落後幾版與各版 notes） |
 | 最新版 | 加 `--online` 時用 `git ls-remote --tags` 查最新 tag；預設不連網路 |
-| lock 檔 | 不存在（WARN，提示 update 的 `--assume-version`） |
+| lock 檔 | 不存在（WARN，提示 update 的 `--assume-ref auto`） |
 | 全域層 | 未部署或有漂移（WARN） |
 | 全域 hook 的 Python | `claude-starter.json` 記的路徑不存在（FAIL） |
 | Bash guard | 全域層未部署 guard，或專案進 git 的 settings 仍註冊 `block_dangerous_bash.py`（FAIL） |
@@ -370,7 +370,7 @@ claude-starter update --apply    # 在 chore/claude-starter-v<版本> 分支套�
 
 clone repo 後執行 `python3 -m claude_starter ...`（取代 `init.py`）。`init.py` 保留一個版本，印出棄用提示，下一個主版本移除。
 
-更新完成後，README「升級既有專案」的手動清單改成一句「執行 `claude-starter update`」，舊版專案的首次升級則說明 `--assume-version` 的用法。
+更新完成後，README「升級既有專案」的手動清單改成一句「執行 `claude-starter update`」，舊版專案的首次升級則說明 `--assume-ref` 的用法。
 
 ## 在 terminal 執行
 
@@ -384,7 +384,7 @@ clone repo 後執行 `python3 -m claude_starter ...`（取代 `init.py`）。`in
 規則：
 - 先列出每一項要改的檔案、新增的模組與測試，等我確認再動手。
 - 依文件順序做，一項一個 commit（英文 Conventional Commits），commit 前跑 uv run python scripts/verify.py verify。
-- 維持現有慣例：Python 3.8+ 標準函式庫、無第三方依賴、Windows 與 macOS/Linux 都要能跑；hook 經 run_hook.sh 啟動並註冊。
+- 維持現有慣例：Python 3.9+ 標準函式庫、無第三方依賴、Windows 與 macOS/Linux 都要能跑；hook 經 run_hook.sh 啟動並註冊。
 - 舊指令要相容：不帶子指令的 claude-starter、scripts/install_user.py、init.py 都要繼續可用（init.py 只多一行棄用提示）；python3 -m claude_starter 需要 __main__.py。
 - 所有寫入使用者檔案的路徑都要先有 dry-run 輸出與對應測試；測試只在 tmp 目錄與 tmp git repo 執行，不連網路。
 - 遇到文件沒寫清楚或與現有程式衝突時停下來問我，例如 /steward 是否也會因 SessionStart hook 或 permission deny 拒絕啟動、舊版 commit 的 init.py 入口是否都能產生模板、lock 檔在 CLAUDE.md 段落 hash 的格式。

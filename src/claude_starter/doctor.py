@@ -5,6 +5,7 @@
 """
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -17,6 +18,20 @@ OK, WARN, FAIL = "OK", "WARN", "FAIL"
 SETTINGS = ".claude/settings.json"
 LOCAL_SETTINGS = ".claude/settings.local.json"
 STARTER_NEW = ".starter-new"
+# 走訪專案時跳過的資料夾：版本控制、依賴與建置產物，大型專案上 rglob 整棵樹會很慢
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    "dist",
+    "build",
+}
 
 
 def check_template_version(target: Path):
@@ -152,11 +167,12 @@ def check_sandbox_deps(platform=None):
 
 
 def check_starter_new(target: Path):
-    pending = sorted(
-        p.relative_to(target).as_posix()
-        for p in target.rglob(f"*{STARTER_NEW}")
-        if ".git" not in p.relative_to(target).parts
-    )
+    pending = []
+    for folder, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        rel = Path(folder).relative_to(target)
+        pending += [(rel / name).as_posix() for name in files if name.endswith(STARTER_NEW)]
+    pending.sort()
     if pending:
         listed = "\n".join(f"  - {rel}" for rel in pending)
         return WARN, f"{len(pending)} 個新版檔案待處理（合併後刪除）：\n{listed}"

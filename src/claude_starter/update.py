@@ -444,8 +444,13 @@ def resolve_merges(target: Path, lock: dict, renders, new_root: Path, candidates
 
     for rel in candidates:
         entry = lock["files"][rel]
-        current = _read_text(target / (moved or {}).get(rel, rel))
-        new = _read_text(new_root / rel)
+        try:
+            current = _read_text(target / (moved or {}).get(rel, rel))
+            new = _read_text(new_root / rel)
+        except UnicodeDecodeError:
+            # 使用者以其他編碼（例如 Big5）存檔：不合併，新版另存 .starter-new，其他檔案照常預覽
+            notes[rel] = "無法以 UTF-8 解碼，不合併"
+            continue
         if entry.get("merge") == "sections":
             result, conflicts, needs_base = merge_sections(
                 current, new, entry.get("sections") or {}
