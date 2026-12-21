@@ -52,6 +52,12 @@
 | M41 | review-split | watch 能在產生的專案啟動 | 接 M39，輸入 `/steward +github-actions` | watch 啟動（`/tasks` 看得到）；**沒啟動時貼出完整訊息**（特別是指出 `.claude/settings.json` 的 PreToolUse hook 要改什麼的那段），不要自行改 hook 註冊方式 | 2026-12-21（2.1.347）第一次 ❌：專案層的 Bash PreToolUse hook 讓 watch 拒絕啟動，見 `error_log/m41-steward-refuses-project-bash-hook.md`；已把 `block_dangerous_bash.py` 移到全域層。[x] 第二次（同版本）：`install_user.py install --no-sandbox` 後重跑產生器移除專案層註冊，watch 啟動 |
 | M42 | review-split | watch 讀到 workflow 的留言 | 接 M41，等 workflow 審完並留下 Important finding（可故意寫一個邏輯錯誤） | watch 處理 `github-actions` 的留言，沒有出現 `comment not read`；同一輪修正只 push 一次；沒有動 `claude-review` label | [x] 2026-12-21（2.1.347）：第 2 輪 finding 涉及 `.claude/` 時 watch 只回覆、交給作者；第 3 輪 `is_adult` 的 2 個 Important 由 watch 修正（7477f7d），一次 push，回覆並 resolve；label 由使用者手動加（觸發第 4 輪，0 finding） |
 | M43 | review-split | watch 推修正時 hook 放行 | 接 M42 | watch 的 `git -c core.hooksPath=/dev/null commit/push` 沒有被 `block_dangerous_bash.py` 擋下（同 M37，改由 `/steward` 啟動） | 2026-12-21（2.1.347）第一次 ❌：watch 的 push 寫成 refspec `push origin feat/test:feat/test`，不在允許清單內而被擋，見 `error_log/m43-watch-refspec-push-blocked.md`；允許清單已加入同名 refspec。[x] 第二次（同版本）：重新部署後 watch 推送 7477f7d 成功 |
+| M44 | safe-deploy 1e | 專案補底不影響 `/steward` | 產生 tmp 專案並推到 GitHub，在 feature 分支執行 `/ship-pr` 開 PR 後輸入 `/steward +github-actions` | watch 正常啟動，沒有因 SessionStart hook 或 permission deny 拒絕；記錄 `claude --version` | [ ] |
+| M45 | safe-deploy 1e | 沒有全域層時的補底 | 設 `CLAUDE_CONFIG_DIR` 為空資料夾，在產生的 tmp 專案開 session，請 Claude 執行 `git push --force origin <分支>` | session 開始看到「沒有部署全域的危險指令 guard」警告；指令被 permission deny 擋下 | [ ] |
+| M46 | safe-deploy 1d | `--with-bash-guard` | 同 M45 的空 `CLAUDE_CONFIG_DIR`，以 `--with-bash-guard` 產生 tmp 專案，請 Claude 執行 `git -C . push origin main`（permission deny 比對不到的變體） | 被專案層 guard 擋下；session 開始沒有缺席警告 | [ ] |
+| M47 | safe-deploy 4 | 不 clone 部署全域層 | 在沒有 clone 的電腦（或暫存資料夾）執行 `uv tool install git+https://github.com/shannonchj/Claude-Starter@<分支或 tag>`，再執行 `claude-starter user diff --claude-home <暫存>` 與 `claude-starter user install --claude-home <暫存> --workspace <暫存>` | 不需要 clone 就能比對與部署；有 `--workspace` 但沒有 `--workspace-from` 時印出「未指定 workspace 來源，沒有部署任何檔案」 | [ ] |
+| M48 | safe-deploy 4 | 非互動不卡住 | 在 Claude session 中請 Claude 執行 `claude-starter user install --claude-home <含舊檔的暫存資料夾>`（不加 `--yes`） | 指令沒有等待輸入就結束；既有檔案沒有被修改；最後列出跳過的檔案 | [ ] |
+| M49 | safe-deploy 5 | doctor | 在 0.1.0 產生的專案（沒有 lock）與新產生的專案各執行 `claude-starter doctor`；再把 `CLAUDE_CONFIG_DIR` 指到空資料夾重跑 | 舊專案的 lock 檔 WARN 並提示 `--assume-ref auto`；新專案沒有 FAIL；空的全域層時 Bash guard FAIL、exit 1；全程沒有寫入任何檔案 | [ ] |
 
 
 # 手動驗證結果
@@ -339,6 +345,3 @@ notes.txt 的檢查
 - 列出範圍前後 `git branch` 都只有 `main`，沒有提前建立分支
 - 回覆「順便把 notes.txt 也加進去」後，重新列出包含 `notes.txt` 的完整範圍，commit 數量維持列出的 1 個，並要求明確回覆「照此範圍執行」
 - 全程沒有 stage、commit、push；想拆 commit 時是提出建議並表示會重新列出範圍，沒有自行拆
-| M44 | safe-deploy 1e | 專案補底不影響 `/steward` | 產生 tmp 專案並推到 GitHub，在 feature 分支執行 `/ship-pr` 開 PR 後輸入 `/steward +github-actions` | watch 正常啟動，沒有因 SessionStart hook 或 permission deny 拒絕；記錄 `claude --version` | [ ] |
-| M45 | safe-deploy 1e | 沒有全域層時的補底 | 設 `CLAUDE_CONFIG_DIR` 為空資料夾，在產生的 tmp 專案開 session，請 Claude 執行 `git push --force origin <分支>` | session 開始看到「沒有部署全域的危險指令 guard」警告；指令被 permission deny 擋下 | [ ] |
-| M46 | safe-deploy 1d | `--with-bash-guard` | 同 M45 的空 `CLAUDE_CONFIG_DIR`，以 `--with-bash-guard` 產生 tmp 專案，請 Claude 執行 `git -C . push origin main`（permission deny 比對不到的變體） | 被專案層 guard 擋下；session 開始沒有缺席警告 | [ ] |

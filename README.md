@@ -258,6 +258,7 @@ watch 的前提：專案 `.claude/settings.json` 不能有 Bash 的 PreToolUse h
 ```bash
 uv tool upgrade claude-starter
 cd my-project
+claude-starter doctor                 # 先看專案與這台電腦的狀態（只讀）
 claude-starter update                 # 只印計畫，不寫入
 claude-starter update --json          # 計畫輸出成 JSON
 claude-starter update --apply         # 在新分支 chore/claude-starter-v<版本> 套用並 commit
@@ -283,11 +284,29 @@ update 比對三件事：lock 記的 hash、磁碟上的檔案、目前安裝的
 
 **合併基準**：依序用檔案記的 `base`、lock 的 `source.commit`（`dirty` 時不用）、tag `v<lock 版本>`。在 `~/.cache/claude-starter/`（`CLAUDE_STARTER_CACHE` 可改）維護來源 repo 的 `--filter=blob:none` 快取 clone，缺少該 commit 才 fetch，之後可離線執行；用 `git worktree` 取出舊版並執行它的 `init.py` 產生舊版模板（會執行該 commit 的程式碼），選用 hook 用 `git show` 取檔。只有需要合併時才取得基準。CLAUDE.md 依 `##` 段落合併：使用者沒動過的段落換成新版、模板沒變的段落保留、模板新增的段落插在對應位置；兩邊都改過的段落才需要基準做段落內合併，合不了就整個檔案另存 `.starter-new` 並列出衝突段落。
 
+**版本遷移**：每個版本在 `src/claude_starter/migrations/<版本>.json` 記錄改名、刪除的檔案與拿掉的 settings 項目。update 依版本順序套用 lock 版本（不含）到目標版本（含）之間的所有遷移檔，各版的 `notes` 印在計畫最上方。改名的檔案未修改才搬到新路徑；被改過或新路徑已存在時保留舊檔並列出。給人讀的版本紀錄在 `CHANGELOG.md`。
+
 `settings.json` 與 `.gitignore` 維持只增不減的合併；舊版加過、新版拿掉的規則與 hook 只列在計畫中，加 `--prune-settings` 才移除（使用者自己加的規則不受影響）。
 
 **沒有 lock 的舊專案**（或重跑時記為 `unknown` 的檔案）：預設一律不動，只新增缺少的檔案。`--assume-ref <commit 或 tag>` 以該版模板為基準（例如從專案的 git log 找出當初套用模板的日期，對應到 Claude-Starter 當天的 commit）；`--assume-ref auto` 對每個直接複製的模板檔，在模板歷史中找完全相同的版本（確定未修改），沒有就取差異最小的版本並標為「推測」，CLAUDE.md、REVIEW.md、CODEOWNERS 採用其他檔案最常對到的 commit。反推結果先印在計畫中，`--apply` 後才寫入 lock；不滿意時改用 `--assume-ref <commit>` 指定。
 
 `--apply` 前置檢查：git 專案必須工作目錄乾淨、目標分支不存在；非 git 專案必須加 `--backup-dir`（會被修改或刪除的檔案先複製到 `<dir>/backup-<時間>/`，並列出這次新增的檔案供回復；git 專案不使用它）。任一不符就不寫任何檔案。套用後若有 `scripts/check.sh` 會執行一次並印出結果（只報告；`--no-check` 略過），再 commit 成 `chore: update claude-starter templates to v<版本>`（`--no-commit` 略過）。`.starter-new` 也一併 commit，比對合併進原檔後刪除。不要這次更新：`git switch - && git branch -D <分支>`。
+
+### claude-starter doctor
+
+在專案內執行，只讀不寫，逐項輸出 OK / WARN / FAIL；任一 FAIL 就 exit 1，可放進 CI。預設不連網路，加 `--online` 才用 `git ls-remote` 查最新版 tag。
+
+| 檢查 | WARN / FAIL |
+|---|---|
+| 模板版本 | lock 版本落後已安裝的工具（WARN，列出各版 notes） |
+| 最新版 | `--online` 時有更新的 tag（WARN） |
+| lock 檔 | 不存在（WARN，提示 `--assume-ref auto`）；無法解析（FAIL） |
+| 全域層 | 未部署或有漂移（WARN） |
+| 全域 hook 的 Python | `claude-starter.json` 記的路徑不存在（FAIL） |
+| Bash guard | 全域層未部署（FAIL；只有 `settings.local.json` 註冊時 WARN），或專案共用的 settings 註冊了 guard（FAIL） |
+| `sh` | 找不到（FAIL；Windows 需要 Git for Windows） |
+| 沙箱依賴 | Linux / WSL2 缺 `bwrap` 或 `socat`（WARN） |
+| 待處理檔案 | 還有 `.starter-new`（WARN，列出清單） |
 
 ### 重跑 claude-starter
 
@@ -334,6 +353,7 @@ uv run python scripts/verify.py validate-template  # 模板結構、skill / agen
 - 刻意修改 `core/CLAUDE.base.md` 或 `stacks/python-fastapi/CLAUDE.stack.md` 後，執行 `uv run python tests/fixtures/regen_golden.py` 更新 golden 檔，並檢查 diff
 - CI：`.github/workflows/ci.yml`（ubuntu + windows × Python 3.9 / 3.13，執行 `verify`）；`core/.github/` 是給使用者專案的模板，不會在本 repo 執行
 - 規格與計畫：`docs/specs/`；待手動驗證項目：`docs/testing/manual-verification.md`
+- 發版：改 `src/claude_starter/__init__.py` 的 `__version__` → 新增 `src/claude_starter/migrations/<版本>.json`（沒有變動也放空清單）→ 在 `CHANGELOG.md` 加一段 → 跑 verify → 合併後在 main 打 tag `v<版本>` 並 push（`update` 取得合併基準時用到）。`tests/test_packaging.py` 檢查遷移檔與 CHANGELOG 的版號
 - 修改 `core/.claude/skills/` 或其依賴的 agent / 規則後，依 `docs/testing/skill-evals/` 的 scenario 重跑回歸評估（人工，每個 scenario 至少 2 次），結果寫進 `results/`
 
 ## 節省 token 的原則（維護模板時請遵守）

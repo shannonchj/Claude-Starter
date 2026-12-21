@@ -861,6 +861,10 @@ def main(argv=None) -> int:
         from . import update  # update 依賴本模組，延後載入避免循環 import
 
         return update.main(argv[1:])
+    if argv[:1] == ["doctor"]:
+        from . import doctor  # 同上
+
+        return doctor.main(argv[1:])
     if argv[:1] == ["user"]:
         from . import user  # 同上
 
@@ -869,7 +873,7 @@ def main(argv=None) -> int:
         prog="claude-starter",
         description=(
             "將 Claude Code 協作開發模板套用到專案；更新既有專案用 `claude-starter update`，"
-            "部署全域設定用 `claude-starter user diff|install`"
+            "部署全域設定用 `claude-starter user diff|install`，檢查狀態用 `claude-starter doctor`"
         ),
     )
     parser.add_argument(

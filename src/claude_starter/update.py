@@ -24,7 +24,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from . import base, cli, lockfile
+from . import base, cli, lockfile, migrations
 
 STARTER_NEW = ".starter-new"
 CHECK_TIMEOUT = 600
@@ -274,8 +274,48 @@ def scan_entry(path: Path, rel: str) -> dict:
     return entry
 
 
-def classify_files(target: Path, lock, new_files: dict) -> dict:
-    """依 3a 的規則把每個檔案分類；回傳 {category: [rel, ...]}。"""
+def apply_migrations(lock, target: Path, items):
+    """依遷移檔（由舊到新）處理改名，並收集 settings_removed 與 notes。
+
+    改名：lock 記為 template、檔案未修改、新路徑不存在時，lock 紀錄移到新路徑（moved：新路徑 → 磁碟上的舊路徑，
+    --apply 時才搬檔）；檔案被改過或新路徑已存在時保留舊檔並列入報告。沒有 lock 時不處理改名。
+    """
+    report = {"notes": [], "renamed": [], "rename_kept": [], "removed_untracked": []}
+    stale_rules, stale_hooks, moved = set(), set(), {}
+    files = dict((lock or {}).get("files", {}))
+    for item in items:
+        if item.get("notes"):
+            report["notes"].append(f"{item['version']}：{item['notes']}")
+        settings_removed = item.get("settings_removed") or {}
+        stale_hooks |= set(settings_removed.get("hooks") or [])
+        for kind, rules in (settings_removed.get("permissions") or {}).items():
+            stale_rules |= {(kind, rule) for rule in rules}
+        for rel in item.get("removed") or []:
+            if rel not in files and (target / rel).is_file():
+                report["removed_untracked"].append(rel)
+        if lock is None:
+            continue
+        for rename in item.get("renamed") or []:
+            src, dst = rename["from"], rename["to"]
+            entry = files.get(src)
+            disk = target / moved.get(src, src)
+            if not entry or entry.get("origin") != lockfile.TEMPLATE or not disk.is_file():
+                continue
+            if (target / dst).exists():
+                report["rename_kept"].append([src, dst, "新路徑已存在"])
+            elif lockfile.hash_file(disk) != entry.get("sha256"):
+                report["rename_kept"].append([src, dst, "檔案被改過"])
+            else:
+                files[dst] = files.pop(src)
+                moved[dst] = moved.pop(src, src)
+    report["renamed"] = sorted([src, dst] for dst, src in moved.items())
+    lock = dict(lock, files=files) if lock is not None else None
+    return lock, moved, report, sorted(stale_rules), sorted(stale_hooks)
+
+
+def classify_files(target: Path, lock, new_files: dict, moved=None) -> dict:
+    """依 3a 的規則把每個檔案分類；回傳 {category: [rel, ...]}。moved：改名後的路徑 → 磁碟上的舊路徑。"""
+    moved = moved or {}
     old_files = (lock or {}).get("files", {})
     actions = {key: [] for key, _ in CATEGORIES}
     for rel in sorted(set(old_files) | set(new_files)):
@@ -283,7 +323,7 @@ def classify_files(target: Path, lock, new_files: dict) -> dict:
             continue
         entry, new = old_files.get(rel), new_files.get(rel)
         origin = (entry or {}).get("origin")
-        path = target / rel
+        path = target / moved.get(rel, rel)
         disk = lockfile.hash_file(path) if path.is_file() else None
         if new is None:
             if origin == lockfile.TEMPLATE and disk is not None:
@@ -389,7 +429,7 @@ def _base_refs(lock: dict, entry: dict):
     return (commit, f"v{lock['version']}" if lock.get("version") else None)
 
 
-def resolve_merges(target: Path, lock: dict, renders, new_root: Path, candidates):
+def resolve_merges(target: Path, lock: dict, renders, new_root: Path, candidates, moved=None):
     """對「需合併」的檔案做三方合併；回傳 (合併成功 {rel: 內容}, 未合併 {rel: 原因})。
 
     只有需要時才取得基準（renders：快取 clone + worktree，同一個 commit 只產生一次）。
@@ -404,7 +444,7 @@ def resolve_merges(target: Path, lock: dict, renders, new_root: Path, candidates
 
     for rel in candidates:
         entry = lock["files"][rel]
-        current = _read_text(target / rel)
+        current = _read_text(target / (moved or {}).get(rel, rel))
         new = _read_text(new_root / rel)
         if entry.get("merge") == "sections":
             result, conflicts, needs_base = merge_sections(
@@ -470,7 +510,7 @@ def prune(settings: dict, rules, hooks) -> dict:
     return result
 
 
-def plan_settings(target: Path, templates: dict, lock, prune_stale=False) -> dict:
+def plan_settings(target: Path, templates: dict, lock, prune_stale=False, extra=((), ())) -> dict:
     """settings.json 只增不減：計算合併結果，列出舊版加過、新版拿掉的規則與 hook；
     prune_stale（--prune-settings）時才移除它們。"""
     path = target / ".claude" / "settings.json"
@@ -487,8 +527,11 @@ def plan_settings(target: Path, templates: dict, lock, prune_stale=False) -> dic
         final, retired, _ = cli.retire_project_hooks(final)
     old = ((lock or {}).get("managed") or {}).get("settings") or {}
     new_rules = _rules(template)
-    stale_rules = sorted(r for r in _rules(old) if r not in new_rules)
-    stale_hooks = sorted(set(old.get("hooks") or []) - cli.hook_scripts(template))
+    extra_rules, extra_hooks = extra
+    stale_rules = sorted({r for r in _rules(old) | set(extra_rules) if r not in new_rules})
+    stale_hooks = sorted(
+        (set(old.get("hooks") or []) | set(extra_hooks)) - cli.hook_scripts(template)
+    )
     stale = [f"{k}: {r}" for k, r in stale_rules] + stale_hooks
     pruned = []
     if prune_stale and stale:
@@ -560,6 +603,19 @@ def describe(plan: dict) -> str:
         f"claude-starter update：{plan['target']}",
         f"  技術棧 {plan['stack']}；模板版本 {plan['from'] or '（沒有 lock）'} → {plan['to']}",
     ]
+    migration = plan["migration"]
+    if migration["notes"]:
+        out.append("\n版本變更說明：")
+        out += [f"  · {note}" for note in migration["notes"]]
+    if migration["renamed"]:
+        out.append(f"\n新版改名、檔案未修改：搬到新路徑（{len(migration['renamed'])}）")
+        out += [f"  - {src} → {dst}" for src, dst in migration["renamed"]]
+    if migration["rename_kept"]:
+        out.append(f"\n新版改名、但不能搬：保留舊檔（{len(migration['rename_kept'])}）")
+        out += [f"  - {src} → {dst}：{why}" for src, dst, why in migration["rename_kept"]]
+    if migration["removed_untracked"]:
+        out.append("\n新版已移除、但 lock 沒有紀錄（無法確認是否被改過）：不動")
+        out += [f"  - {rel}" for rel in migration["removed_untracked"]]
     if plan["assumed"]:
         out.append(f"\n反推基準（{len(plan['assumed'])} 個檔案；計畫確認後才會寫入 lock）：")
         out += [f"  · {rel}：{note}" for rel, note in sorted(plan["assumed"].items())]
@@ -678,8 +734,11 @@ def apply_plan(target: Path, plan: dict, new_root: Path, new_lock: dict, args) -
     actions = plan["actions"]
     starter_new = [rel + STARTER_NEW for rel in actions["merge"] + actions["conflict"]]
     settings_rel = ".claude/settings.json"
+    renamed = plan["migration"]["renamed"]
     planned = (
-        actions["add"]
+        [src for src, _ in renamed]
+        + [dst for _, dst in renamed]
+        + actions["add"]
         + actions["update"]
         + list(plan["merged_text"])
         + starter_new
@@ -700,6 +759,10 @@ def apply_plan(target: Path, plan: dict, new_root: Path, new_lock: dict, args) -
         print(f"已備份會被修改或刪除的檔案：{folder}")
 
     touched = []
+    for src, dst in renamed:
+        (target / dst).parent.mkdir(parents=True, exist_ok=True)
+        os.replace(target / src, target / dst)
+        touched += [src, dst]
     for rel in actions["add"] + actions["update"]:
         dst = target / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -798,13 +861,19 @@ def build_plan(target: Path, args, exit_stack) -> tuple:
         except base.BaseUnavailable as exc:
             raise UpdateError(f"無法反推基準（--assume-ref {args.assume_ref}）：{exc}") from exc
 
-    actions = classify_files(target, lock, new_lock["files"])
+    items = migrations.between((lock or {}).get("version"), new_lock["version"])
+    lock, moved, migration, stale_rules, stale_hooks = apply_migrations(lock, target, items)
+    actions = classify_files(target, lock, new_lock["files"], moved)
     merged, merge_notes = {}, {}
     if actions["merge"]:
-        merged, merge_notes = resolve_merges(target, lock, renders, new_root, actions["merge"])
+        merged, merge_notes = resolve_merges(
+            target, lock, renders, new_root, actions["merge"], moved
+        )
         actions["merged"] = sorted(merged)
         actions["merge"] = sorted(merge_notes)
-    settings = plan_settings(target, templates, lock, args.prune_settings)
+    settings = plan_settings(
+        target, templates, lock, args.prune_settings, (stale_rules, stale_hooks)
+    )
     gitignore = plan_gitignore(target, templates)
     lock_changed = original_lock != build_lock(lock, new_lock, actions)
     version = new_lock["version"]
@@ -823,12 +892,17 @@ def build_plan(target: Path, args, exit_stack) -> tuple:
         "merge_notes": merge_notes,
         "merge_base": "、".join(renders.used) or None,
         "assumed": assumed,
+        "migration": migration,
         "lock": lock,
         "merged_text": merged,
         "templates": templates,
     }
     plan["has_changes"] = bool(
-        any(actions[key] for key in WRITES) or settings["changed"] or gitignore or lock_changed
+        any(actions[key] for key in WRITES)
+        or migration["renamed"]
+        or settings["changed"]
+        or gitignore
+        or lock_changed
     )
     return plan, new_root, new_lock
 

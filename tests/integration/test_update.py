@@ -368,3 +368,121 @@ def test_backup_dir_rejected_in_git(project, fake_templates, tmp_path, capsys):
     assert "不使用 --backup-dir" in capsys.readouterr().err
     assert snapshot(project) == before
     assert not (tmp_path / "bk").exists()
+
+
+# ---- 遷移檔 ----
+
+
+@pytest.fixture
+def migration_dir(tmp_path, monkeypatch):
+    """遷移檔放 tmp；專案的 lock 版本改成 0.1.0，讓 update 套用 0.1.0（不含）到目前版本的遷移檔。"""
+    from claude_starter import migrations
+
+    folder = tmp_path / "migrations"
+    folder.mkdir()
+    monkeypatch.setattr(migrations, "HERE", folder)
+    return folder
+
+
+def _migration(folder, version, **fields):
+    data = {"version": version, "renamed": [], "removed": [], "notes": "", **fields}
+    (folder / f"{version}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _old_lock(project):
+    path = project / lockfile.LOCK_PATH
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["version"] = "0.1.0"
+    write(path, json.dumps(data))
+    commit_all(project, "old lock")
+
+
+def _rename_template(fake_templates, src, dst, content=None):
+    old = fake_templates / "core" / src
+    text = old.read_text(encoding="utf-8") if content is None else content
+    old.unlink()
+    write(fake_templates / "core" / dst, text)
+
+
+def test_migration_renames_unmodified_file(project, fake_templates, migration_dir, capsys):
+    _migration(
+        migration_dir,
+        cli.__version__,
+        renamed=[{"from": "docs/README.md", "to": "docs/guide.md"}],
+        notes="README 改名為 guide",
+    )
+    _rename_template(fake_templates, "docs/README.md", "docs/guide.md", "docs v2\n")
+    _old_lock(project)
+    plan = plan_of(project, capsys)
+    assert plan["migration"]["renamed"] == [["docs/README.md", "docs/guide.md"]]
+    assert plan["actions"]["update"] == ["docs/guide.md"]
+    assert plan["actions"]["add"] == [] and plan["actions"]["remove"] == []
+    capsys.readouterr()
+    assert update(project) == 0
+    out = capsys.readouterr().out
+    assert out.index("README 改名為 guide") < out.index("docs/README.md → docs/guide.md")
+    assert apply(project) == 0
+    assert not (project / "docs" / "README.md").exists()
+    assert (project / "docs" / "guide.md").read_text(encoding="utf-8") == "docs v2\n"
+    files = read_lock(project)["files"]
+    assert "docs/guide.md" in files and "docs/README.md" not in files
+    assert git(project, "status", "--porcelain") == ""
+
+
+def test_migration_keeps_modified_file(project, fake_templates, migration_dir, capsys):
+    _migration(
+        migration_dir, cli.__version__, renamed=[{"from": "docs/README.md", "to": "docs/guide.md"}]
+    )
+    _rename_template(fake_templates, "docs/README.md", "docs/guide.md")
+    write(project / "docs" / "README.md", "我改過\n")
+    _old_lock(project)
+    plan = plan_of(project, capsys)
+    assert plan["migration"]["renamed"] == []
+    assert plan["migration"]["rename_kept"] == [["docs/README.md", "docs/guide.md", "檔案被改過"]]
+    assert plan["actions"]["obsolete_modified"] == ["docs/README.md"]
+    assert plan["actions"]["add"] == ["docs/guide.md"]
+    assert apply(project) == 0
+    assert (project / "docs" / "README.md").read_text(encoding="utf-8") == "我改過\n"
+
+
+def test_migrations_chain_across_versions(project, fake_templates, migration_dir, capsys):
+    _migration(migration_dir, "0.1.0", renamed=[{"from": "docs/README.md", "to": "docs/x.md"}])
+    _migration(migration_dir, "0.1.5", renamed=[{"from": "docs/README.md", "to": "docs/a.md"}])
+    _migration(migration_dir, cli.__version__, renamed=[{"from": "docs/a.md", "to": "docs/b.md"}])
+    _rename_template(fake_templates, "docs/README.md", "docs/b.md")
+    _old_lock(project)
+    plan = plan_of(project, capsys)
+    # 0.1.0 是 lock 版本本身，不套用
+    assert plan["migration"]["renamed"] == [["docs/README.md", "docs/b.md"]]
+    assert plan["actions"]["add"] == []
+    assert apply(project) == 0
+    assert (project / "docs" / "b.md").read_text(encoding="utf-8") == "docs\n"
+    assert not (project / "docs" / "README.md").exists()
+
+
+def test_migration_removed_modified_file_kept(project, fake_templates, migration_dir, capsys):
+    _migration(migration_dir, cli.__version__, removed=["docs/README.md"])
+    (fake_templates / "core" / "docs" / "README.md").unlink()
+    write(project / "docs" / "README.md", "我改過\n")
+    _old_lock(project)
+    plan = plan_of(project, capsys)
+    assert plan["actions"]["obsolete_modified"] == ["docs/README.md"]
+    assert apply(project) == 0
+    assert (project / "docs" / "README.md").read_text(encoding="utf-8") == "我改過\n"
+
+
+def test_migration_settings_removed(project, fake_templates, migration_dir, capsys):
+    _migration(
+        migration_dir,
+        cli.__version__,
+        settings_removed={"hooks": [], "permissions": {"allow": ["Bash(old:*)"]}},
+    )
+    path = project / ".claude" / "settings.json"
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    settings["permissions"]["allow"].append("Bash(old:*)")
+    write(path, json.dumps(settings))
+    _old_lock(project)
+    assert "allow: Bash(old:*)" in plan_of(project, capsys)["settings"]["prune_candidates"]
+    assert apply(project, "--prune-settings") == 0
+    merged = json.loads(path.read_text(encoding="utf-8"))
+    assert "Bash(old:*)" not in merged["permissions"]["allow"]
