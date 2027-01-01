@@ -848,7 +848,7 @@ def apply(stack: str, target_dir: str, force: bool, optional=()) -> int:
             "（每台電腦一次）"
         )
     print(
-        "  5. GitHub：設定 branch ruleset（required checks：check、summary；Require review from Code Owners），"
+        "  5. GitHub：設定 branch ruleset（required checks：check、summary；多人協作時再勾 Require review from Code Owners），"
         "PR review 需在 repo secrets 設定 CLAUDE_CODE_OAUTH_TOKEN"
     )
     return 0

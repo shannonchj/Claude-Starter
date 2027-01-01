@@ -52,7 +52,18 @@ def test_stack_ci(path):
     assert "secrets." not in text
     assert "permissions:\n  contents: read" in text
     assert "\n  check:\n" in text  # 分支規則依 job 名稱要求
-    steps = re.findall(r"^      - (?:run|uses): .*$", text, re.MULTILINE)
-    assert steps[-1] == "      - run: sh scripts/check.sh"
-    uses = [s for s in steps if "uses:" in s]
+    step = re.compile(r"^      - (?:run|uses): .*$", re.MULTILINE)
+    check = re.split(
+        r"^  \w+:\n", text.split("\n  check:\n", 1)[1], maxsplit=1, flags=re.MULTILINE
+    )[0]
+    assert step.findall(check)[-1] == "      - run: sh scripts/check.sh"
+    uses = [s for s in step.findall(text) if "uses:" in s]
     assert uses and all(PINNED.search(s) for s in uses), uses
+
+
+def test_python_stack_audits_dependencies_outside_check():
+    """漏洞掃描只在 CI 的獨立 job：不放進 check.sh，才不會影響本機的 Quality Gate。"""
+    stack = REPO / "stacks" / "python-fastapi"
+    audit = (stack / "github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "pip-audit" in audit.split("\n  audit:\n", 1)[1]
+    assert "pip-audit" not in (stack / "scripts" / "check.sh").read_text(encoding="utf-8")

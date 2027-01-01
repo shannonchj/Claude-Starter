@@ -231,7 +231,11 @@ def test_project_instructions_template():
     for item in (
         "sh scripts/check.sh",
         ".claude/skills/verify-app/SKILL.md",
-        "tests/acceptance/, scripts/check.sh, .claude/ and .github/ are off limits",
+        ".claude/skills/plan-feature/SKILL.md",
+        "scripts/check.sh, .claude/ and .github/ are off limits",
+        "so is tests/acceptance/ once I've approved it",
+        "not a draft",
+        "Don't use /ship-pr or /steward",
         "never merge",
         "Run three at a time at most",
     ):
