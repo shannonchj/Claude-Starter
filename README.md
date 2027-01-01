@@ -191,7 +191,7 @@ hook 指令會寫入 Python 的絕對路徑（不經過 sh，Windows 原生可�
   - `REVIEW.md` 要合併進 main 後才生效（規則讀 base 分支）
   - 每個 PR 自動跑最多 3 輪；要再跑一輪時移除後重新加上 `claude-review` label
   - 要擋合併：依 `docs/guides/ai-coding-guidelines.md`「CI 與分支規則」設定 branch ruleset，required checks 為 `check`（`ci.yml`）與 `summary`（有檔案沒審完時會失敗）
-- [ ] 把 `.github/CODEOWNERS` 的 `@<owner>` 換成實際帳號，並在 ruleset 勾選 Require review from Code Owners
+- [ ] 把 `.github/CODEOWNERS` 的 `@<owner>` 換成實際帳號；多人協作時在 ruleset 勾選 Require review from Code Owners（單人開發不勾，否則無法合併自己的 PR）
   - 改了 workflow 的 PR 本身不會被 review，改 workflow 要單獨開 PR
 - [ ] 視需要在 `.mcp.json` 加入 MCP 伺服器（GitHub、PostgreSQL…）
 - [ ] 第一次使用時執行 `/hooks` 確認 hooks 已載入

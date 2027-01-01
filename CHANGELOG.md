@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+### 新增
+
+- `python-fastapi` 的 CI 新增 `audit` job：用 `pip-audit` 掃描 `uv.lock` 的已知漏洞，只提醒不擋合併；不放進 `check.sh`，本機的 Quality Gate 不變
+
+### 變更
+
+- Project instructions 範本涵蓋從規劃到開 PR 的完整流程：規格與驗收測試一次確認、核准後不再中斷、開一般 PR，並列出與本機流程的差異
+- branch ruleset 建議分成單人與多人：單人開發不要求核准與 Code Owners，否則無法合併自己的 PR
+
+### 修正
+
+- 雲端環境說明：PostgreSQL 已預先安裝，但每個 session 都要重新啟動（環境快取不保留執行中的程序）
+
 ## [0.2.0] - 2026-12-21
 
 ### 新增
